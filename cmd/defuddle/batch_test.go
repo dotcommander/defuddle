@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 )
@@ -151,4 +152,16 @@ func TestBatchBuildContext_WithTimeout(t *testing.T) {
 	if deadline.IsZero() {
 		t.Fatalf("buildContext(50ms): deadline is zero")
 	}
+}
+
+func scanURLs(reader io.Reader) ([]string, error) {
+	scanner := newBatchScanner(reader)
+	var urls []string
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line != "" && !strings.HasPrefix(line, "#") {
+			urls = append(urls, line)
+		}
+	}
+	return urls, batchScanError(scanner.Err())
 }

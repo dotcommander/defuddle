@@ -81,7 +81,8 @@ type Options struct {
 	// If nil, a default client with standard User-Agent and 30s timeout is created.
 	Client *http.Client `json:"-"`
 
-	// Headers are cloned onto every URL fetch request.
+	// Headers are cloned onto URL fetches and redirects within each original
+	// HTTP origin (scheme, hostname, and effective port).
 	Headers http.Header `json:"-"`
 
 	// MaxConcurrency limits parallel URL fetches in ParseFromURLs.

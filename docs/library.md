@@ -141,6 +141,8 @@ result, err := defuddle.ParseFromURL(ctx, url, &defuddle.Options{
 
 Default HTTP client timeout: 30 seconds (both library and CLI). Override it with `Options.Client`.
 
+Library URL fetches forward `Options.Headers` only within the submitted URL's HTTP origin (scheme, hostname, and effective port). Redirects to another origin lose those header names, including custom credentials. Your client's redirect callback still runs; the library reapplies this boundary after any destination or header changes. The client and header map remain caller-owned and unchanged.
+
 Conditional requests are also caller-owned. If your cache has an ETag or
 Last-Modified value, add `If-None-Match` or `If-Modified-Since` to
 `Options.Headers`. When the server responds with `304 Not Modified`,

@@ -97,8 +97,8 @@ defuddle parse --render \
 `--render-auto` first fetches the static HTML and escalates to Chrome only when
 the page looks like a JavaScript shell. If Chrome is unavailable, it falls back
 to parsing the static HTML. `--render-wait` accepts `load` (default; snapshot
-after the load event) or `networkidle` (snapshot after a brief network-idle
-settle). `--render-auto` escalation defaults to `networkidle` when
+after the load event) or `networkidle` (wait until the page has no tracked
+requests in flight for 500 ms). `--render-auto` escalation defaults to `networkidle` when
 `--render-wait` is unset, because the JS shells it escalates on hydrate after
 the load event; an explicit `--render-wait` value overrides this on every path.
 Use `--render-wait-for` for a stable CSS selector, or `--render-settle`
@@ -132,6 +132,9 @@ defuddle parse https://example.com --proxy socks5://localhost:1080
 ```
 
 Headers must use the `Key: Value` form. Invalid headers are rejected before any HTTP request is issued. Proxy URLs accept `http://`, `https://`, and `socks5://` schemes; any other scheme is rejected as invalid input (exit 2) before a request is made.
+
+The CLI sends custom headers only to the source origin (scheme, hostname, and
+port). This applies to HTTP redirects and to Chrome requests during rendering.
 
 Fetch `--timeout` and `--render-timeout` are independent stage budgets. Parsing after a successful stage uses the caller context. Caller cancellation stops rendering and automatic fallback; a render-stage timeout alone still permits `--render-auto` static fallback. Static URL parsing resolves relative URLs against the final response URL after redirects. Rendered snapshots retain the configured source URL as their base.
 
@@ -218,6 +221,13 @@ Blank lines and lines beginning with `#` are skipped. Each input line is bounded
 
 Without `--continue-on-error`, the first failure terminates the batch with a non-zero exit.
 
+The CLI writes completed results in input order as it reads the list. Its
+concurrency limit includes completed results waiting for an earlier URL.
+On Unix, passing a named FIFO to `--input` uses the system `/bin/cat` so
+the CLI can interrupt an open that is still waiting for a writer.
+The overall deadline includes waiting for input and output. Expiration or interruption
+ends the command with exit code 6, including with `--continue-on-error`.
+
 ### Flag reference (batch)
 
 | Flag | Short | Type | Default | Description |
@@ -266,6 +276,7 @@ defuddle parse https://example.com --json | jq '{title, author, wordCount}'
 
 ## Exit codes & output streams
 
+- When overwriting a regular file, `--output` stages the replacement and checks ownership and access controls before publishing it. If the filesystem or process privileges prevent that check, the command returns an error and keeps the original. Windows may require security privileges to inspect the complete descriptor.
 - Extracted content is written to **stdout**; status notices (e.g. `Output written to <file>`) and error messages go to **stderr**, so a piped stdout stays clean.
 - The exit code classifies the failure so a calling script or agent can branch without parsing stderr. `0` is success; any error the CLI does not recognize stays `1` (unchanged from prior behavior). Recognized failure categories use codes `2`–`6`:
 

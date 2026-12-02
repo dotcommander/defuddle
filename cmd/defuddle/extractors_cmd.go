@@ -27,15 +27,17 @@ func (opts *ExtractorsOptions) Run() error {
 			return err
 		}
 		if ok {
-			fmt.Println("MATCH:", label)
-		} else {
-			fmt.Fprintln(os.Stderr, "no URL-specific extractor matches the given URL")
+			_, err := fmt.Fprintln(os.Stdout, "MATCH:", label)
+			return err
 		}
+		fmt.Fprintln(os.Stderr, "no URL-specific extractor matches the given URL")
 		return nil
 	}
 
 	for _, m := range mappings {
-		fmt.Println(mappingLabel(m))
+		if _, err := fmt.Fprintln(os.Stdout, mappingLabel(m)); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dotcommander/defuddle"
+	"golang.org/x/net/http/httpguts"
 )
 
 type ParseOptions struct {
@@ -287,15 +288,12 @@ func renderOutput(result *defuddle.Result, opts *ParseOptions) (string, error) {
 }
 
 func parseHeader(header string) (string, string, error) {
-	parts := strings.SplitN(header, ":", 2)
-	if len(parts) != 2 {
-		return "", "", fmt.Errorf("%w: %s", ErrInvalidHeaderFormat, header)
+	key, value, ok := strings.Cut(header, ":")
+	key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+	if !ok || !httpguts.ValidHeaderFieldName(key) || !httpguts.ValidHeaderFieldValue(value) {
+		return "", "", ErrInvalidHeaderFormat
 	}
-	key := strings.TrimSpace(parts[0])
-	if key == "" {
-		return "", "", fmt.Errorf("%w: empty header name", ErrInvalidHeaderFormat)
-	}
-	return key, strings.TrimSpace(parts[1]), nil
+	return key, value, nil
 }
 
 // isStdinPiped reports whether os.Stdin is connected to a pipe or file,

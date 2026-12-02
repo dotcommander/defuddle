@@ -62,6 +62,7 @@ func NewRegistry() *Registry {
 func (r *Registry) Register(mapping ExtractorMapping) *Registry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	mapping.Patterns = clonePatterns(mapping.Patterns)
 	r.mappings = append(r.mappings, mapping)
 	return r // Enable method chaining
 }
@@ -71,6 +72,7 @@ func (r *Registry) Register(mapping ExtractorMapping) *Registry {
 func (r *Registry) registerCatchallMapping(mapping ExtractorMapping) *Registry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	mapping.Patterns = clonePatterns(mapping.Patterns)
 	r.catchall = append(r.catchall, mapping)
 	return r
 }
@@ -129,7 +131,7 @@ func (r *Registry) FindExtractor(document *goquery.Document, urlStr string, sche
 
 	// Constructors may reject a document by returning nil. Reevaluate every
 	// mapping on each lookup; URL-only state cannot represent DOM eligibility.
-	for _, mapping := range r.GetMappings() {
+	for _, mapping := range r.mappingSnapshot() {
 		if mapping.Extractor != nil && r.matchesPatterns(urlStr, domain, mapping.Patterns) {
 			if extractor := mapping.Extractor(document, urlStr, schemaOrgData); extractor != nil {
 				return extractor
@@ -157,7 +159,7 @@ func (r *Registry) matchesPatterns(urlStr, domain string, patterns []any) bool {
 			}
 		case *regexp.Regexp:
 			// Regex pattern matching
-			if p.MatchString(urlStr) {
+			if p != nil && p.MatchString(urlStr) {
 				return true
 			}
 		}
@@ -180,16 +182,34 @@ func (r *Registry) MatchesURL(urlStr string, mapping ExtractorMapping) bool {
 	return r.matchesPatterns(urlStr, strings.ToLower(parsedURL.Hostname()), mapping.Patterns)
 }
 
-// GetMappings returns a copy of current mappings (read-only access)
-// This is a Go-specific method for introspection
-func (r *Registry) GetMappings() []ExtractorMapping {
+// clonePatterns detaches every supported mutable value at registry boundaries.
+func clonePatterns(patterns []any) []any {
+	cloned := slices.Clone(patterns)
+	for i, pattern := range cloned {
+		if expression, ok := pattern.(*regexp.Regexp); ok && expression != nil {
+			cloned[i] = expression.Copy() //nolint:staticcheck // Detach mutable regexp configuration, including Longest.
+		}
+	}
+	return cloned
+}
+
+// mappingSnapshot shares immutable registry-owned patterns with internal readers.
+// Constructors run after releasing the lock and may register other mappings.
+func (r *Registry) mappingSnapshot() []ExtractorMapping {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	mappings := make([]ExtractorMapping, 0, len(r.mappings)+len(r.catchall))
 	mappings = append(mappings, r.mappings...)
 	mappings = append(mappings, r.catchall...)
+	return mappings
+}
+
+// GetMappings returns independent mappings, pattern slices, and regular
+// expressions for introspection and caller configuration.
+func (r *Registry) GetMappings() []ExtractorMapping {
+	mappings := r.mappingSnapshot()
 	for i := range mappings {
-		mappings[i].Patterns = slices.Clone(mappings[i].Patterns)
+		mappings[i].Patterns = clonePatterns(mappings[i].Patterns)
 	}
 	return mappings
 }

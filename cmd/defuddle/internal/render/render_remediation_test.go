@@ -54,17 +54,25 @@ func TestRenderExpiredParentReturnsDeadlineWithoutChrome(t *testing.T) {
 	}
 }
 
-func TestBuildExtraHTTPHeaders(t *testing.T) {
+func TestScopedHeadersPreservesMultipleValues(t *testing.T) {
 	t.Parallel()
-	if got := buildExtraHTTPHeaders(nil); got != nil {
-		t.Fatalf("expected nil for nil headers, got %v", got)
+	source, err := parseOrigin("https://example.com/")
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := buildExtraHTTPHeaders(http.Header{
-		"Authorization": []string{"Bearer tok"},
-		"X-Multi":       []string{"a", "b"},
+	got := scopedHeaders(source, source.String(), nil, http.Header{
+		"Authorization": {"Bearer tok"},
+		"X-Multi":       {"a", "b"},
 		"X-Empty":       nil,
 	})
-	if len(got) != 2 || got["Authorization"] != "Bearer tok" || got["X-Multi"] != "a, b" {
+	values := make(http.Header)
+	for _, header := range got {
+		values.Set(header.Name, header.Value)
+	}
+	if len(got) != 2 || values.Get("Authorization") != "Bearer tok" || values.Get("X-Multi") != "a, b" {
+		t.Fatalf("unexpected headers: %#v", values)
+	}
+	if got := scopedHeaders(source, source.String(), nil, nil); len(got) != 0 {
 		t.Fatalf("unexpected headers: %#v", got)
 	}
 }

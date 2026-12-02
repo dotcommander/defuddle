@@ -97,6 +97,7 @@ func fetchCapped(ctx context.Context, client *http.Client, headers http.Header, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch URL %s: %w", rawURL, err)
 	}
+	headers = headers.Clone()
 	for key, values := range headers {
 		for _, value := range values {
 			req.Header.Add(key, value)
@@ -106,6 +107,7 @@ func fetchCapped(ctx context.Context, client *http.Client, headers http.Header, 
 		req.Header.Set("User-Agent", fmt.Sprintf("Mozilla/5.0 (compatible; Defuddle/%s; +https://github.com/dotcommander/defuddle)", Version))
 	}
 
+	client = originScopedClient(client, req.URL, headers)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch URL %s: %w", rawURL, err)

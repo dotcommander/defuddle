@@ -41,8 +41,8 @@ type Config struct {
 	UserAgent string
 	// Proxy configures Chrome's --proxy-server flag. Empty => no proxy override.
 	Proxy string
-	// Headers specifies extra HTTP headers sent on page requests via CDP
-	// Network.setExtraHTTPHeaders. Empty => no extra headers.
+	// Headers specifies extra HTTP headers sent only to the original URL origin,
+	// including same-origin subrequests and redirect hops. Empty => no extra headers.
 	Headers http.Header
 	// Wait selects the snapshot point. Empty => WaitLoad.
 	Wait WaitStrategy
@@ -93,25 +93,37 @@ func RenderHTML(ctx context.Context, url string, cfg Config) (string, error) {
 	)
 	defer cancelBrowser()
 
+	renderCtx, cancelRender := context.WithCancelCause(browserCtx)
+	defer cancelRender(nil)
+	var idle *networkIdle
 	var tasks []chromedp.Action[chromedp.Void]
-	if extraHeaders := buildExtraHTTPHeaders(cfg.Headers); len(extraHeaders) > 0 {
-		tasks = append(tasks, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			if _, err := cdp.Call(ctx, t, network.Enable, network.EnableParams{}); err != nil {
+	tasks = append(tasks, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		if len(cfg.Headers) > 0 {
+			origin, err := parseOrigin(url)
+			if err != nil {
 				return err
 			}
-			_, err := cdp.Call(ctx, t, network.SetExtraHTTPHeaders, network.SetExtraHTTPHeadersParams{
-				Headers: extraHeaders,
-			})
+			if err := interceptHeaders(ctx, t, origin, cfg.Headers.Clone(), cancelRender); err != nil {
+				return err
+			}
+		}
+		if cfg.Wait == WaitIdle {
+			idle = newNetworkIdle()
+			idle.observe(ctx, t, cancelRender)
+			_, err := cdp.Call(ctx, t, network.Enable, network.EnableParams{})
 			return err
-		}))
-	}
+		}
+		return nil
+	}))
 	tasks = append(tasks, chromedp.Navigate(url))
 	if cfg.Wait == WaitIdle {
 		delay := cfg.IdleDelay
 		if delay <= 0 {
 			delay = 500 * time.Millisecond
 		}
-		tasks = append(tasks, chromedp.Sleep(delay))
+		tasks = append(tasks, chromedp.Func(func(ctx context.Context, _ *chromedp.Target) error {
+			return idle.wait(ctx, delay)
+		}))
 	}
 	if cfg.Settle > 0 {
 		tasks = append(tasks, chromedp.Sleep(cfg.Settle))
@@ -119,14 +131,22 @@ func RenderHTML(ctx context.Context, url string, cfg Config) (string, error) {
 	if cfg.WaitForSelector != "" {
 		tasks = append(tasks, chromedp.WaitVisible(chromedp.CSS(cfg.WaitForSelector)))
 	}
-	err := chromedp.Do(browserCtx, tasks...)
+	err := chromedp.Do(renderCtx, tasks...)
 	var html string
 	if err == nil {
-		html, err = chromedp.Run(browserCtx, chromedp.OuterHTML(chromedp.CSS("html")))
+		var snapshot htmlSnapshot
+		snapshot, err = chromedp.Run(renderCtx, isolatedSnapshot(cfg.MaxHTMLBytes))
+		if err == nil && snapshot.TooLarge {
+			return "", fmt.Errorf("rendered HTML exceeds %d bytes: %w", cfg.MaxHTMLBytes, defuddle.ErrTooLarge)
+		}
+		html = snapshot.HTML
 	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", renderContextError(url, ctx.Err())
+		}
+		if cause := context.Cause(renderCtx); cause != nil {
+			err = cause
 		}
 		// chromedp surfaces a missing/unstartable browser as an exec error.
 		if isChromeStartFailure(err) {
@@ -163,21 +183,4 @@ func renderContextError(url string, err error) error {
 		err = errors.Join(defuddle.ErrTimeout, err)
 	}
 	return fmt.Errorf("render %s: %w", url, err)
-}
-
-func buildExtraHTTPHeaders(h http.Header) network.Headers {
-	if len(h) == 0 {
-		return nil
-	}
-	out := make(network.Headers, len(h))
-	for k, vals := range h {
-		if len(vals) == 0 {
-			continue
-		}
-		out[k] = strings.Join(vals, ", ")
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
 }

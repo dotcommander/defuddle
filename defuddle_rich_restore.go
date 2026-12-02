@@ -19,33 +19,9 @@ func (m *richManifest) restore(node *html.Node) (*goquery.Selection, error) {
 		return nil, err
 	}
 	output := buf.String()
-	if err := m.validateTokens(output); err != nil {
+	pairs, err := m.indexOccurrences(output)
+	if err != nil {
 		return nil, err
-	}
-	type selected struct {
-		occurrence richOccurrence
-		start, end int
-	}
-	var pairs []selected
-	for _, o := range m.occurrences {
-		b, e := strings.Count(output, o.begin), strings.Count(output, o.end)
-		if b == 0 && e == 0 {
-			continue
-		}
-		if b != 1 || e != 1 {
-			return nil, fmt.Errorf("%w: incomplete or duplicate occurrence", errRichOccurrence)
-		}
-		start, end := strings.Index(output, o.begin), strings.Index(output, o.end)
-		if end < start {
-			return nil, fmt.Errorf("%w: reversed occurrence", errRichOccurrence)
-		}
-		pairs = append(pairs, selected{o, start, end + len(o.end)})
-	}
-	// Sort into surviving document order, also the definition append order.
-	for i := 1; i < len(pairs); i++ {
-		for j := i; j > 0 && pairs[j].start < pairs[j-1].start; j-- {
-			pairs[j], pairs[j-1] = pairs[j-1], pairs[j]
-		}
 	}
 	cursor := 0
 	var restored strings.Builder
@@ -86,34 +62,71 @@ func (m *richManifest) restore(node *html.Node) (*goquery.Selection, error) {
 	return doc.Find("body").First(), nil
 }
 
-// Validate identities before any range is discarded, including tokens inside
-// selected projections. A malformed suffix must not be hidden by restoration.
-func (m *richManifest) validateTokens(output string) error {
+type richSelectedOccurrence struct {
+	occurrence richOccurrence
+	start, end int
+}
+
+// Index complete identities once before discarding any projection. The scan
+// follows document order, which also determines the definition append order.
+func (m *richManifest) indexOccurrences(output string) ([]richSelectedOccurrence, error) {
+	type marker struct {
+		occurrence int
+		begin      bool
+	}
+	type location struct {
+		start, end   int
+		begun, ended bool
+	}
+	identities := make(map[string]marker, 2*len(m.occurrences))
+	locations := make([]location, len(m.occurrences))
+	for i, o := range m.occurrences {
+		identities[o.begin] = marker{i, true}
+		identities[o.end] = marker{i, false}
+	}
+	var order []int
 	for pos := 0; pos < len(output); {
 		offset := strings.Index(output[pos:], m.prefix)
 		if offset < 0 {
-			return nil
+			break
 		}
 		start := pos + offset
-		token := ""
-		for _, o := range m.occurrences {
-			for _, known := range []string{o.begin, o.end} {
-				if strings.HasPrefix(output[start:], known) {
-					token = known
-					break
-				}
-			}
-			if token != "" {
-				break
-			}
+		terminator := strings.IndexByte(output[start:], ':')
+		if terminator < 0 {
+			return nil, fmt.Errorf("%w: unknown or malformed marker", errRichOccurrence)
 		}
-		if token == "" {
-			return fmt.Errorf("%w: unknown or malformed marker", errRichOccurrence)
+		end := start + terminator + 1
+		identity, ok := identities[output[start:end]]
+		if !ok {
+			return nil, fmt.Errorf("%w: unknown or malformed marker", errRichOccurrence)
 		}
-		pos = start + len(token)
-		// Full identities include their terminator; adjacent ordinary prose
-		// does not alter an identity. An inserted suffix before the terminator
-		// fails the exact known-token comparison above.
+		loc := &locations[identity.occurrence]
+		if identity.begin {
+			if loc.begun {
+				return nil, fmt.Errorf("%w: incomplete or duplicate occurrence", errRichOccurrence)
+			}
+			loc.start, loc.begun = start, true
+			order = append(order, identity.occurrence)
+		} else {
+			if loc.ended {
+				return nil, fmt.Errorf("%w: incomplete or duplicate occurrence", errRichOccurrence)
+			}
+			loc.end, loc.ended = end, true
+		}
+		pos = end
 	}
-	return nil
+	for _, loc := range locations {
+		if loc.begun != loc.ended {
+			return nil, fmt.Errorf("%w: incomplete or duplicate occurrence", errRichOccurrence)
+		}
+		if loc.ended && loc.end < loc.start {
+			return nil, fmt.Errorf("%w: reversed occurrence", errRichOccurrence)
+		}
+	}
+	pairs := make([]richSelectedOccurrence, 0, len(order))
+	for _, i := range order {
+		loc := locations[i]
+		pairs = append(pairs, richSelectedOccurrence{m.occurrences[i], loc.start, loc.end})
+	}
+	return pairs, nil
 }

@@ -10,6 +10,27 @@ All notable changes to this project will be documented in this file. The format 
 
 ---
 
+## [v0.17.0] — 2026-12-02
+
+### Changed
+
+- Stream batch JSONL in input order with bounded concurrency. The overall timeout now covers waiting for input and output.
+- Make Chrome's `networkidle` wait for tracked requests to finish before starting the idle interval.
+
+### Security
+
+- Keep custom HTTP headers on the source origin during redirects and Chrome rendering. Integrations that relied on forwarding credentials to a different origin must request that origin directly.
+- Enforce the rendered HTML size limit before transferring the snapshot from Chrome, and keep invalid header and proxy values out of error messages.
+- Stage regular-file output before replacing the destination, preserving its ownership and access controls or leaving the original intact when those checks fail.
+
+### Fixed
+
+- Report stdout write failures from parse, batch, and extractor commands.
+- Index rich-content markers in one pass, preserving document order during restoration.
+- Isolate extractor registry patterns from caller mutations and ignore nil regular expressions.
+
+---
+
 ## [v0.16.2] — 2026-11-20
 
 ### Fixed

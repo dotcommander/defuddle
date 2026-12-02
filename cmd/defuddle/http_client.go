@@ -7,11 +7,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/dotcommander/defuddle/cmd/defuddle/internal/origin"
 )
+
+var errFetchRedirectLimit = errors.New("stopped after 10 redirects")
 
 type fetchClient struct {
 	client  *http.Client
@@ -54,17 +59,34 @@ func buildHTTPClient(userAgent string, headers []string, proxy string, timeout t
 	if proxy != "" {
 		proxyURL, err := url.Parse(proxy)
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid proxy URL %q: %w", ErrCLIUsage, proxy, err)
+			return nil, fmt.Errorf("%w: malformed --proxy URL", ErrCLIUsage)
 		}
 		switch proxyURL.Scheme {
 		case "http", "https", "socks5":
 		default:
-			return nil, fmt.Errorf("%w: %q (accepted schemes: http, https, socks5)", ErrInvalidProxyScheme, proxy)
+			return nil, fmt.Errorf("%w (accepted schemes: http, https, socks5)", ErrInvalidProxyScheme)
+		}
+		if proxyURL.Hostname() == "" {
+			return nil, fmt.Errorf("%w: --proxy requires a hostname", ErrCLIUsage)
 		}
 		transport.Proxy = http.ProxyURL(proxyURL)
 	}
+	client := &http.Client{Transport: transport, Timeout: timeout}
+	if len(requestHeaders) > 0 {
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errFetchRedirectLimit
+			}
+			if !origin.Same(via[0].URL, req.URL) {
+				for key := range requestHeaders {
+					req.Header.Del(key)
+				}
+			}
+			return nil
+		}
+	}
 	return &fetchClient{
-		client:  &http.Client{Transport: transport, Timeout: timeout},
+		client:  client,
 		headers: requestHeaders,
 	}, nil
 }
