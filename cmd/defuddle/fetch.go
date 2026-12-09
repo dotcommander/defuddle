@@ -99,6 +99,9 @@ func fetchHTML(ctx context.Context, rawURL string, client *http.Client, headers 
 	finalURL := rawURL
 	if resp.Request != nil && resp.Request.URL != nil {
 		finalURL = resp.Request.URL.String()
+		if strings.EqualFold(resp.Request.URL.Hostname(), "pkg.go.dev") && resp.Request.URL.Fragment == "" {
+			finalURL = pkgsiteDocumentURL(resp.Request)
+		}
 	}
 	return fetchedDocument{HTML: html, URL: finalURL}, nil
 }
@@ -129,4 +132,21 @@ func isTimeoutError(err error) bool {
 	}
 	var netErr net.Error
 	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// pkgsiteDocumentURL recovers the symbol anchor when net/http follows a
+// canonical redirect. An explicit replacement (including an empty "#") wins.
+func pkgsiteDocumentURL(req *http.Request) string {
+	final := *req.URL
+	for hop := req; hop != nil && hop.URL != nil; {
+		if hop.URL.Fragment != "" {
+			final.Fragment, final.RawFragment = hop.URL.Fragment, hop.URL.RawFragment
+			break
+		}
+		if hop.Response == nil || strings.Contains(hop.Response.Header.Get("Location"), "#") {
+			break
+		}
+		hop = hop.Response.Request
+	}
+	return final.String()
 }

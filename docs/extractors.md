@@ -43,6 +43,7 @@ defuddle extractors --match 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
 
 | Extractor | Sites | What It Extracts |
 |-----------|-------|------------------|
+| pkg.go.dev | `pkg.go.dev` | Package documentation or the declaration and examples for a symbol fragment |
 | YouTube | `youtube.com`, `youtu.be` | Video metadata, caption links, and timed-text transcripts |
 | Reddit | `reddit.com`, `old.reddit.com`, `new.reddit.com` | Post content, comments, subreddit context |
 | Hacker News | `news.ycombinator.com` | Story content and comment threads |
@@ -50,6 +51,19 @@ defuddle extractors --match 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
 | Wikipedia | `*.wikipedia.org` | Article body with section structure |
 | C2 Wiki | `c2.com` | Wiki pages |
 | LeetCode | `leetcode.com` | Problem statements and editorial content |
+
+### Go package documentation
+
+```sh
+defuddle parse 'https://pkg.go.dev/encoding/json#Decoder.DisallowUnknownFields' --markdown
+```
+
+A recognized declaration fragment selects that declaration, its documentation,
+and its examples. A grouped constant or variable includes its declaration group.
+Omit the fragment to extract the package documentation. An unrecognized fragment
+falls back to normal extraction. In JSON, check for `extractorType: "pkggodev"`
+and read `variables.packagePath`, `variables.version` and `variables.symbol`.
+Use a versioned pkg.go.dev URL to select the dependency version you need.
 
 ### Catchall (DOM-signature)
 
@@ -83,8 +97,6 @@ type BaseExtractor interface {
 ```
 
 Extractors are registered with URL patterns (domain strings or regex) and checked in priority order. The first extractor where `CanExtract()` returns `true` handles the page.
-
-The registry is organized across `registry_conversation.go`, `registry_news.go`, `registry_social.go`, `registry_tech.go`, and `registry_catchall.go`; catchall extractors register last so domain-specific matches win.
 
 ### Extractor Result
 
@@ -135,7 +147,7 @@ marker and sets `ExtractedContent["truncated"]` to `true`.
 
 ## Fallback Behavior
 
-A matching `ContentSelector` or all-false extraction bypass takes precedence over
+A matching `ContentSelector` or `PreserveBody` takes precedence over
 site dispatch. Otherwise, if no extractor matches and confirms the DOM, Defuddle
 uses Trafilatura v2.2.6 with native fallback. An extraction or rich-restoration
 failure recovers from a processed marker-free body snapshot; acquisition and
@@ -143,14 +155,14 @@ cancellation errors still return errors.
 
 ## Registry
 
-Extractors register themselves at init time. The registry is global and thread-safe:
+The default registry loads built-ins on first use. Register additional extractors at application startup with `extractors.Register`. See the [custom extractor example](../examples/custom_extractor/custom_extractor.go).
 
 ```go
 // Check the registry programmatically
 extractor := extractors.FindExtractor(doc, url, schemaOrgData)
-if extractor != nil {
+if extractor != nil && extractor.CanExtract() {
     result := extractor.Extract()
 }
 ```
 
-The registry caches extractor lookups by domain for performance.
+Each lookup evaluates the current URL and document, so two pages on the same host can select different extractors.

@@ -38,6 +38,8 @@ defuddle parse https://example.com/article --json
 
 ### Library
 
+This complete program extracts Markdown from local HTML.
+
 ```go
 package main
 
@@ -50,17 +52,16 @@ import (
 )
 
 func main() {
-    result, err := defuddle.ParseFromURL(
-        context.Background(),
-        "https://example.com/article",
-        nil,
-    )
+    article, err := defuddle.ParseFromString(context.Background(),
+        "<title>Release notes</title><article><p>Version two is ready.</p></article>",
+        &defuddle.Options{Markdown: true})
     if err != nil {
         log.Fatal(err)
     }
-
-    fmt.Println(result.Title)
-    fmt.Println(result.Content)
+    fmt.Println(article.Title)
+    if article.ContentMarkdown != nil {
+        fmt.Println(*article.ContentMarkdown)
+    }
 }
 ```
 
@@ -82,8 +83,7 @@ Every parse returns a `Result` containing:
 Defuddle first honors a matching content selector or extraction bypass, then tries
 a supported site extractor. Other pages use Trafilatura v2.2.6 with native fallback
 to select readable article content. Defuddle restores supported rich formatting,
-resolves links, sanitizes HTML, and optionally converts it to Markdown. See
-[configuration](configuration.md) for processor gates and deprecated removal controls.
+resolves links, sanitizes HTML, and optionally converts it to Markdown. See the [content selection options](configuration.md#content-selection) for choosing a subtree or keeping the whole body.
 
 ### Site-Specific Extractors
 
@@ -109,7 +109,12 @@ Request markdown output to get clean, readable text suitable for LLMs, note-taki
 result, err := defuddle.ParseFromURL(ctx, url, &defuddle.Options{
     Markdown: true,
 })
-fmt.Println(*result.ContentMarkdown)
+if err != nil {
+    log.Fatal(err)
+}
+if result.ContentMarkdown != nil {
+    fmt.Println(*result.ContentMarkdown)
+}
 ```
 
 ```bash
@@ -129,6 +134,8 @@ results := defuddle.ParseFromURLs(ctx, urls, &defuddle.Options{
     MaxConcurrency: 10,
 })
 ```
+
+The CLI and `ParseFromURLs` deliver results in input order. Applications using v0.18.0 or later can also process pages as they finish with `ParseFromURLsSeq`. [Batch API examples](library.md#parse-multiple-urls)
 
 ## Next Steps
 

@@ -6,7 +6,7 @@ Concrete workflows for common defuddle use cases.
 
 ## 1. Batch a URL List to JSONL
 
-Read one URL per line from a file, output one JSON object per line. The `batch` command uses `ParseFromURLs` internally with configurable concurrency.
+Read one URL per line. The CLI writes one JSON object per result in input order, with configurable concurrency.
 
 ```bash
 # From a file

@@ -5,6 +5,9 @@ import "regexp"
 // registerTech registers extractors for tech, code, and forum platforms:
 // YouTube, Reddit, Hacker News, GitHub, Wikipedia, C2 Wiki, and LeetCode.
 func registerTech(r *Registry) {
+	registerIfExtractable(r, NewPkgGoDevExtractor,
+		regexp.MustCompile(`(?i)^https?://pkg\.go\.dev(?:[/:?#]|$)`),
+	)
 	// Timed-text responses share YouTube's host but must win before the broad
 	// watch-page extractor. The transcript extractor confirms text cues in DOM.
 	registerIfExtractable(r, NewYouTubeTranscriptExtractor,

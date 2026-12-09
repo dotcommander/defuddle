@@ -10,6 +10,22 @@ All notable changes to this project will be documented in this file. The format 
 
 ---
 
+## [v0.18.0] — 2026-12-09
+
+### Added
+
+- Extract pkg.go.dev package documentation or a single symbol with its signature, documentation, examples, import path, and version.
+- Parse an existing HTTP response with `ParseResponse`. Successful HTTP parses expose the final URL, status code, ETag, and Last-Modified value. HTTP status errors expose the raw Retry-After header.
+- Iterate over concurrent URL results as they finish with `ParseFromURLsSeq`. Each result includes its original input index.
+- Use `Options.PreserveBody` to process the whole body. Runnable Go examples cover local HTML, table extraction, and cancellation.
+
+### Changed
+
+- Sync staged regular-file output before publishing it and sync its parent directory afterward on Unix.
+- Reorganize the documentation around installation, CLI use, and the Go API.
+
+---
+
 ## [v0.17.0] — 2026-12-02
 
 ### Changed

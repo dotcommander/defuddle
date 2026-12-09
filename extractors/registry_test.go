@@ -363,7 +363,7 @@ func TestInitializeBuiltins_RegistersBuiltinExtractors(t *testing.T) {
 	r.initializeBuiltins()
 
 	mappings := r.GetMappings()
-	assert.Len(t, mappings, 22, "should register exactly 22 built-in extractors")
+	assert.Len(t, mappings, 23, "should include the pkg.go.dev built-in mapping")
 }
 
 func TestInitializeBuiltins_EachExtractorRoutes(t *testing.T) {

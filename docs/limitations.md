@@ -88,16 +88,8 @@ Note: using another person's session cookies without authorization violates most
 
 **What to do instead:**
 
-Sniff the content type before calling defuddle, and route binary content to the appropriate handler:
+If your application already fetched the resource, dispatch on its response type. For an HTML response, pass the open response to `ParseResponse` and close the body in the caller. [HTTP response example](library.md#parse-an-existing-http-response)
 
-```go
-resp, err := http.Head(url)
-if err == nil && !strings.Contains(resp.Header.Get("Content-Type"), "html") {
-    // handle as PDF, image, etc.
-    return
-}
-result, err := defuddle.ParseFromURL(ctx, url, nil)
-```
 
 ---
 
@@ -105,7 +97,7 @@ result, err := defuddle.ParseFromURL(ctx, url, nil)
 
 **Symptom:** `ParseFromURL` returns `defuddle.ErrTooLarge`.
 
-**Why:** Defuddle enforces a hard cap of **5 MB** (`maxResponseSize`) on response bodies. Pages over this limit are rejected before parsing begins. This is intentional — defuddle is an article extractor, and 5 MB HTML is almost certainly not an article.
+**Why:** `ParseFromURL` and `ParseResponse` accept up to **5 MiB** of body data before charset decoding.
 
 **What to do instead:**
 
@@ -135,8 +127,7 @@ There is no reliable general solution. Options:
 
 **Why:** Generic extraction uses Trafilatura, which favors article text and excludes
 comments. Distributed content such as listings or discussions can be omitted.
-Defuddle has no local scoring or retry cascade; recovery after engine or rich
-preservation failure uses the processed body and can include clutter.
+If extraction fails, the recovered body can include navigation and other clutter.
 
 **What to do instead:**
 
@@ -158,19 +149,15 @@ result, err := defuddle.ParseFromURL(ctx, url, &defuddle.Options{
 | JS-rendered page | CLI: `defuddle parse --render`; Library: pre-render (e.g. chromedp) then `ParseFromString` |
 | Paywall / login wall | Pass authenticated `*http.Client` with a cookie jar |
 | PDF / binary | Check `Content-Type` before calling defuddle; route separately |
-| Over 5 MB | Skip, or truncate before `ParseFromString` |
+| Over 5 MiB | Skip, or truncate before `ParseFromString` |
 | CAPTCHA / bot-detection | Headless browser with stealth mode; official API if available |
 | Non-article page | Use `ContentSelector`; check for a site-specific extractor first |
 
-## Rich Formatting and Engine Tradeoff
+## Rich Formatting
 
 Defuddle preserves selected block and inline code, supported MathML/KaTeX/MWE
 math, and unambiguous local footnotes. It does not infer arbitrary widget content,
 canvas equations, remote footnotes, or ambiguous citation relationships. Disabled
 processor gates skip normalization while preserving supported safe markup.
 
-Trafilatura replaces the local scoring and removal engine to reduce maintenance.
-The measured accuracy tradeoff is accepted: extraction quality differs by corpus
-and individual pages. A selector can improve a known page layout. Invalid rich
-markers or unusable upstream results trigger body recovery, which favors content
-retention and may include navigation or other clutter; debug steps identify it.
+For a known layout, set `ContentSelector` to select the element you need. Use `PreserveBody` when material outside the main article matters. If Defuddle recovers the processed body, `DebugInfo.ProcessingSteps` records the reason.

@@ -31,6 +31,7 @@ func applyOptions(dst, src *Options) {
 	if src.URL != "" {
 		dst.URL = src.URL
 	}
+	dst.PreserveBody = src.PreserveBody
 	dst.Markdown = src.Markdown
 	dst.SeparateMarkdown = src.SeparateMarkdown
 	// Pointer bools: only copy when explicitly set (non-nil)
@@ -110,5 +111,8 @@ func standardizeOptions(options *Options) standardize.Options {
 
 // extractionBypassed preserves the all-false legacy no-clutter-removal mode.
 func extractionBypassed(o *Options) bool {
+	if o.PreserveBody {
+		return true
+	}
 	return !BoolDefault(o.RemoveExactSelectors, true) && !BoolDefault(o.RemovePartialSelectors, true) && !BoolDefault(o.RemoveHiddenElements, true) && !BoolDefault(o.RemoveLowScoring, true) && !BoolDefault(o.RemoveContentPatterns, true)
 }

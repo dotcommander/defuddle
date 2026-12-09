@@ -92,8 +92,12 @@ var (
 )
 
 // Keep symlink destinations and stream sinks usable. For a regular file,
-// publish only after the complete replacement has been written and closed.
+// publish only after the complete replacement has been synced and closed.
 func replaceOutput(path string, content io.Reader) error {
+	return replaceOutputWithSync(path, content, (*os.File).Sync)
+}
+
+func replaceOutputWithSync(path string, content io.Reader, syncFile func(*os.File) error) error {
 	var original *os.File
 	for links := 0; ; links++ {
 		fi, err := os.Lstat(path)
@@ -165,6 +169,11 @@ func replaceOutput(path string, content io.Reader) error {
 		// Reconcile the current policy before publishing the replacement.
 		err = preserveOutputSecurity(original, tmp)
 	}
+	if err == nil {
+		if syncErr := syncFile(tmp); syncErr != nil {
+			err = fmt.Errorf("sync staged output: %w", syncErr)
+		}
+	}
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
@@ -186,8 +195,18 @@ func replaceOutput(path string, content io.Reader) error {
 		// Link publishes a complete new file only when the name is still free.
 		err = os.Link(tmp.Name(), path)
 	}
-	if err != nil || !existing {
+	if err != nil {
 		_ = os.Remove(tmp.Name())
+		return err
 	}
-	return err
+	// Once published, do not roll back on error: another writer may have
+	// already changed the destination. Sync after removing the staging name.
+	var cleanupErr error
+	if !existing {
+		cleanupErr = os.Remove(tmp.Name())
+	}
+	if syncErr := syncOutputDirectory(dir); syncErr != nil {
+		return errors.Join(cleanupErr, fmt.Errorf("output published but directory sync failed: %w", syncErr))
+	}
+	return cleanupErr
 }

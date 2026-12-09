@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- Reduced pkgsite structure observed on pkg.go.dev/encoding/json and /time. -->
+<html><head><title>json package - encoding/json - Go Packages</title></head><body>
+<nav>Site navigation</nav>
+<div class="go-Main-headerTitle"><h1 class="UnitHeader-titleHeading">json</h1>
+<button data-to-copy="encoding/json">Copy Path</button></div>
+<span data-test-id="UnitHeader-version"><a aria-label="Version: go1.27.5">Version: go1.27.5</a></span>
+<div class="Documentation-content js-docContent">
+<section class="Documentation-overview"><p>Package json implements JSON encoding.</p></section>
+<section class="Documentation-index">Duplicate index</section>
+<section class="Documentation-constants">
+<div class="Documentation-declaration"><pre>const (
+<span id="First" data-kind="constant">    First = iota
+</span><span id="Second" data-kind="constant">    Second
+</span>)</pre></div><p>Grouped constant documentation.</p>
+<div class="Documentation-declaration"><pre><span id="Other" data-kind="constant">const Other = 3</span></pre></div><p>Unrelated constant documentation.</p>
+</section>
+<section class="Documentation-types"><div class="Documentation-type">
+<h4 id="Decoder" data-kind="type">type Decoder <a class="Documentation-idLink" href="#Decoder">¶</a></h4>
+<div class="Documentation-declaration"><pre>type Decoder struct {
+    // contains filtered or unexported fields
+}</pre></div><p>A Decoder reads JSON values.</p>
+<details id="example-Decoder" class="Documentation-exampleDetails"><summary>Example</summary>
+<div class="Documentation-exampleDetailsBody"><p>A type example.</p><pre class="Documentation-exampleCode">package main
+
+func main() {
+    println("type example")
+}</pre></div><div class="Documentation-exampleButtonsContainer"><button>Run</button></div></details>
+<div class="Documentation-typeFunc"><h4 id="NewDecoder" data-kind="function">func NewDecoder</h4>
+<div class="Documentation-declaration"><pre>func NewDecoder(r io.Reader) *Decoder</pre></div><p>A constructor reads from r.</p></div>
+<div class="Documentation-typeMethod"><h4 id="Decoder.Decode" data-kind="method">func (*Decoder) Decode</h4>
+<div class="Documentation-declaration"><pre>func (dec *<a href="#Decoder">Decoder</a>) Decode(v any) error</pre></div>
+<p>Decode reads the next JSON value. See <a href="/io#Reader">io.Reader</a>.</p>
+<details id="example-Decoder.Decode-Stream" class="Documentation-exampleDetails"><summary>Example (Stream)</summary>
+<div class="Documentation-exampleDetailsBody"><p>A streaming example.</p><pre class="Documentation-exampleCode">package main
+
+func main() {
+    println("stream example")
+}</pre><pre class="Documentation-exampleOutputContainer"><span>Output:</span>
+stream example</pre></div><div class="Documentation-exampleButtonsContainer"><button>Run</button></div></details>
+<script>alert("unsafe")</script><a href="javascript:alert(1)">unsafe link</a>
+</div>
+<div class="Documentation-typeMethod"><h4 id="Decoder.DisallowUnknownFields" data-kind="method">func (*Decoder) DisallowUnknownFields</h4>
+<div class="Documentation-declaration"><pre>func (dec *<a href="#Decoder">Decoder</a>) DisallowUnknownFields()</pre></div>
+<p>DisallowUnknownFields returns an error for unknown fields.</p></div>
+</div></section></div>
+</body></html>

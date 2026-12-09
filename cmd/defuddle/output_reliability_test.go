@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,6 +41,38 @@ func TestOutputReplacementPreservesDestinationOnFailure(t *testing.T) {
 	require.Equal(t, "article", target)
 }
 
+func TestOutputSyncFailurePreventsPublication(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"create", "overwrite"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			dst := filepath.Join(dir, "article")
+			existing := name == "overwrite"
+			if existing {
+				require.NoError(t, os.WriteFile(dst, []byte("previous"), 0o600))
+			}
+			err := replaceOutputWithSync(dst, strings.NewReader("complete"), func(staged *os.File) error {
+				info, err := staged.Stat()
+				require.NoError(t, err)
+				require.EqualValues(t, len("complete"), info.Size())
+				return io.ErrUnexpectedEOF
+			})
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			if existing {
+				require.Len(t, entries, 1)
+				body, err := os.ReadFile(dst)
+				require.NoError(t, err)
+				require.Equal(t, "previous", string(body))
+			} else {
+				require.Empty(t, entries)
+			}
+		})
+	}
+}
+
 func TestOutputCommandsPropagateStdoutFailure(t *testing.T) {
 	stdioCaptureMu.Lock()
 	defer stdioCaptureMu.Unlock()
@@ -60,7 +93,10 @@ func TestFetchArgumentErrorsRedactValues(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidHeaderFormat)
 		require.NotContains(t, err.Error(), "private-token")
 	}
-	for _, proxy := range []string{"ftp://user:private-token@localhost", "http://user:private-token@[%"} {
+	user := url.UserPassword("user", "private-token")
+	invalidScheme := url.URL{Scheme: "ftp", Host: "localhost", User: user}
+	invalidHost := "http://" + user.String() + "@[%"
+	for _, proxy := range []string{invalidScheme.String(), invalidHost} {
 		_, err := buildHTTPClient("", nil, proxy, 0)
 		require.Error(t, err)
 		require.NotContains(t, err.Error(), "private-token")

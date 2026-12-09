@@ -30,6 +30,10 @@ type Options struct {
 	// URL of the page being parsed
 	URL string `json:"url,omitempty"`
 
+	// PreserveBody processes the whole body without article extraction. A matching
+	// ContentSelector still selects its subtree. Sanitization remains enabled.
+	PreserveBody bool `json:"preserveBody,omitempty"`
+
 	// Convert output to Markdown
 	Markdown bool `json:"markdown,omitempty"`
 
@@ -94,6 +98,15 @@ type Options struct {
 // This is an alias to the internal metadata.Metadata type
 type Metadata = metadata.Metadata
 
+// HTTPMetadata describes the successful response used to extract a document.
+// ETag and LastModified retain the original HTTP header values for revalidation.
+type HTTPMetadata struct {
+	URL          string
+	StatusCode   int
+	ETag         string
+	LastModified string
+}
+
 // Result represents the complete response from Defuddle parsing
 // JavaScript original code:
 //
@@ -105,6 +118,8 @@ type Metadata = metadata.Metadata
 //	}
 type Result struct {
 	Metadata
+	// HTTP is populated by ParseFromURL and ParseResponse. It is Go-only transport metadata.
+	HTTP            *HTTPMetadata     `json:"-"`
 	Content         string            `json:"content"`
 	ContentMarkdown *string           `json:"contentMarkdown,omitempty"`
 	ExtractorType   *string           `json:"extractorType,omitempty"`

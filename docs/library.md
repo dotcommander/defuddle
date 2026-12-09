@@ -1,5 +1,16 @@
 # Library Usage
 
+## Go API additions in v0.18.0
+
+| When you need to… | Go API |
+|---|---|
+| Extract a response your HTTP client already fetched | Pass it to `ParseResponse` and close the body in the caller. |
+| Revalidate a cached page or handle rate limits | Save `result.HTTP.ETag` or `LastModified` after success. Inspect `HTTPStatusError.RetryAfter` after a failed request. |
+| Process a large batch as pages finish | Range over `ParseFromURLsSeq` for each page and its input index. |
+| Keep the whole body, including content outside the article | Set `Options{PreserveBody: true}`. Link resolution and sanitization still run. |
+
+Runnable examples cover local HTML, table extraction, and cancellation. [Go examples](../example_test.go)
+
 ## Parse a URL
 
 The simplest call: fetch, decode, and extract in one step.
@@ -29,9 +40,35 @@ parsing, and serialization failures remain errors.
 
 Unless an explicit `Options.URL` is supplied to a single-URL parse, relative
 links resolve against the final response URL after redirects. Batch parsing
-uses each response's final URL independently, retains input order, and records
+uses each response's final URL independently and records
 the original input in `URLResult.URL`; a shared `Options.URL` does not replace
 those per-page bases. Fetching does not mutate the caller's options.
+
+## Parse an existing HTTP response
+
+When another component already fetched a page, pass its response directly to
+Defuddle. Use the same context for the HTTP request and parsing so cancellation
+interrupts a blocked network read.
+
+```go
+resp, err := client.Do(req)
+if err != nil {
+    return err
+}
+defer resp.Body.Close()
+
+article, err := defuddle.ParseResponse(req.Context(), resp, nil)
+if err != nil {
+    return err
+}
+fmt.Println(article.Title, article.HTTP.ETag)
+```
+
+Both HTTP entry points check status, document content type, the 5 MiB download
+limit, and character encoding. They use the final request URL for relative links.
+For a synthetic response with no request URL, supply `Options.URL` as its base.
+Successful results expose `HTTP.URL`, `StatusCode`, `ETag` and `LastModified`.
+HTTP metadata is available to Go callers and is omitted from serialized article JSON.
 
 ## Parse an HTML String
 
@@ -87,6 +124,21 @@ for _, r := range results {
 ```
 
 Default concurrency is 5. Set `MaxConcurrency` in `Options` to override.
+
+Use `ParseFromURLsSeq` to consume pages as they finish. Each result carries its
+original input index as the first iteration value. Breaking the loop cancels
+and joins in-flight work. Parent context cancellation can end the sequence
+before every input has yielded a result.
+
+```go
+for index, item := range defuddle.ParseFromURLsSeq(ctx, urls, opts) {
+    if item.Err != nil {
+        log.Printf("input %d: %v", index, item.Err)
+        continue
+    }
+    fmt.Println(index, item.Result.Title)
+}
+```
 
 ## Get Markdown Output
 
@@ -147,13 +199,17 @@ Conditional requests are also caller-owned. If your cache has an ETag or
 Last-Modified value, add `If-None-Match` or `If-Modified-Since` to
 `Options.Headers`. When the server responds with `304 Not Modified`,
 `ParseFromURL` returns `ErrNotModified` so callers can reuse their cached
-result.
+result. Save the raw `result.HTTP.ETag` and `result.HTTP.LastModified` from
+successful fetches to supply the next request. A non-success status other than
+304 returns a `*defuddle.HTTPStatusError`. Use `errors.As` to inspect its
+`StatusCode` and raw `RetryAfter` header (seconds or an HTTP date).
 
 ## Result Structure
 
 ```go
 type Result struct {
     Metadata                         // embedded struct (see below)
+    HTTP            *HTTPMetadata    // successful HTTP parses only, omitted from JSON
     Content         string           // cleaned HTML
     ContentMarkdown *string          // Markdown version (when Markdown or SeparateMarkdown is set)
     ExtractorType   *string          // name of site extractor used, if any
@@ -184,17 +240,14 @@ type Metadata struct {
 
 ### Disable Clutter Removal
 
-The five removal fields are deprecated. Individual combinations do not affect
-extraction; nil means an effective `true`. Set every field to `false` to bypass
-extraction and process the body with formatting and safety enabled:
+Set `PreserveBody` to process the whole body, including sanitization, link
+resolution, and any requested formatting. A matching `ContentSelector` still
+takes precedence. Setting all five deprecated removal flags to false continues
+to select the same behavior.
 
 ```go
-result, err := defuddle.ParseFromURL(ctx, url, &defuddle.Options{
-    RemoveExactSelectors:   defuddle.PtrBool(false),
-    RemovePartialSelectors: defuddle.PtrBool(false),
-    RemoveHiddenElements:   defuddle.PtrBool(false),
-    RemoveLowScoring:       defuddle.PtrBool(false),
-    RemoveContentPatterns:  defuddle.PtrBool(false),
+result, err := defuddle.ParseFromString(ctx, htmlString, &defuddle.Options{
+    PreserveBody: true,
 })
 ```
 
@@ -259,15 +312,15 @@ for step, ns := range info.Timings {
 
 ## Error Handling
 
-Defuddle defines sentinel errors for structured error handling. All are wrapped with `fmt.Errorf("%w")` so use `errors.Is` rather than direct comparison.
+Use `errors.Is` to match sentinel errors and `errors.As` to inspect HTTP status details.
 
 | Sentinel | Trigger | How to handle |
 |----------|---------|---------------|
 | `ErrNotHTML` | `Content-Type` is not HTML, XML, or text | Skip or route to a different handler |
-| `ErrTooLarge` | Response body exceeds 5 MB | Reject or stream the URL separately |
+| `ErrTooLarge` | Response body exceeds 5 MiB | Reject or stream the URL separately |
+| `ErrNotModified` | HTTP 304 | Reuse the cached result |
+| `ErrHTTPStatus` | Other non-2xx response | Inspect `*HTTPStatusError` with `errors.As` |
 | `ErrTimeout` | Fetch deadline exceeded | Retry with longer timeout or skip |
-
-`ErrTimeout` is wrapped: `fmt.Errorf("fetch %s: %w", url, ErrTimeout)`. Unwrap with `errors.Is(err, defuddle.ErrTimeout)`.
 
 ```go
 result, err := defuddle.ParseFromURL(ctx, url, nil)
@@ -276,7 +329,7 @@ if err != nil {
     case errors.Is(err, defuddle.ErrNotHTML):
         // URL returned non-HTML content (PDF, image, binary)
     case errors.Is(err, defuddle.ErrTooLarge):
-        // Response exceeded 5 MB
+        // Response exceeded 5 MiB
     case errors.Is(err, defuddle.ErrTimeout):
         // Request timed out
     default:
@@ -285,29 +338,8 @@ if err != nil {
 }
 ```
 
-## Extraction Pipeline
+## How content is selected
 
-Understanding the pipeline helps when tuning options:
+A matching `ContentSelector` selects its subtree first. With `PreserveBody`, a selector miss uses the whole body. Otherwise, Defuddle tries a site extractor and then generic article extraction. When the generic engine cannot produce usable content, Defuddle can recover the processed body, which may include navigation. Enable `Debug` and inspect `DebugInfo.ProcessingSteps` to see which path ran.
 
-1. **Preparation and metadata** — preprocess HTML and collect JSON-LD and meta tags.
-2. **Explicit selection or bypass** — process a matching `ContentSelector`, or the body when all five removal controls are false.
-3. **Site extractor** — use a URL-matched extractor that confirms the DOM signature.
-4. **Preparation for generic extraction** — run enabled processors once, capture a marker-free recovery snapshot, and project supported rich content with invocation-local markers.
-5. **Trafilatura v2.2.6** — extract with native fallback, comments excluded, links and tables retained, and images enabled unless `RemoveImages` is set.
-6. **Rich restoration** — restore only selected code, supported math, and local footnotes. Referenced definitions appear once in first-reference order.
-7. **Finalization** — resolve URLs against the effective page/base URL, sanitize, serialize, count words including CJK, and optionally convert to Markdown.
-
-Existing nonempty Defuddle metadata is retained. Trafilatura fills missing
-compatible fields, copies its author string directly, and formats a nonzero date
-as RFC3339. Defuddle retains favicon, schema data, and collected meta tags.
-
-Upstream errors, panics, nil or unusable results, and invalid preservation markers
-recover from the processed marker-free body snapshot. Recovery can retain clutter;
-`DebugInfo.ProcessingSteps` records the reason. Duplicate, incomplete, crossing,
-unknown, or residual markers invalidate the candidate rather than leaking markers
-or guessing matches. No local scoring, clutter-removal, or retry pass follows.
-
-Supported preservation includes block and inline code whitespace and language,
-MathML/KaTeX/MWE formulas, and unambiguous local footnotes, including rich content
-in definitions. Arbitrary widgets, canvas equations, remote footnotes, and
-ambiguous citation IDs remain outside the contract.
+For executable examples of file input, tables, and cancellation, see the [package examples](../example_test.go).

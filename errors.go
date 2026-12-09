@@ -24,13 +24,18 @@ var (
 
 	// ErrHTTPStatus is returned when a fetched URL responds with a non-2xx HTTP status.
 	ErrHTTPStatus = errors.New("defuddle: unexpected HTTP status")
+
+	errNilResponse     = errors.New("defuddle: nil HTTP response")
+	errNilResponseBody = errors.New("defuddle: nil HTTP response body")
 )
 
-// HTTPStatusError reports a non-success HTTP response from ParseFromURL.
+// HTTPStatusError reports a non-success HTTP response from ParseFromURL or ParseResponse.
 type HTTPStatusError struct {
 	URL        string
 	Status     string
 	StatusCode int
+	// RetryAfter is the raw Retry-After header (delay in seconds or HTTP date).
+	RetryAfter string
 }
 
 func (e *HTTPStatusError) Error() string {

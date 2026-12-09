@@ -5,7 +5,7 @@ go 1.26.4
 require (
 	github.com/PuerkitoBio/goquery v1.13.0
 	github.com/chromedp/chromedp v0.21.0
-	github.com/dotcommander/defuddle v0.17.0
+	github.com/dotcommander/defuddle v0.18.0
 	github.com/stretchr/testify v1.12.1
 )
 

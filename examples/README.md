@@ -2,6 +2,16 @@
 
 Simple examples demonstrating core features of the Defuddle Go content extraction library.
 
+## Runnable package examples
+
+From the repository root, run the examples for parsing a local HTML file, extracting a table, and handling cancellation:
+
+```sh
+go test -run '^Example' .
+```
+
+The examples import the public Go package. [Example source](../example_test.go)
+
 ## Available Examples
 
 ### 📁 [basic/](./basic/)

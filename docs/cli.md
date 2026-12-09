@@ -276,7 +276,7 @@ defuddle parse https://example.com --json | jq '{title, author, wordCount}'
 
 ## Exit codes & output streams
 
-- When overwriting a regular file, `--output` stages the replacement and checks ownership and access controls before publishing it. If the filesystem or process privileges prevent that check, the command returns an error and keeps the original. Windows may require security privileges to inspect the complete descriptor.
+- For regular-file output, `--output` syncs the staged bytes before publishing them. When overwriting, it also checks ownership and access controls first. A staging or security check failure leaves the original intact. Windows may require security privileges to inspect the complete descriptor. On Unix, the command also syncs the parent directory after publishing. If that sync fails, the command returns an error even though the new output is already visible. On other platforms, the command does not guarantee that the directory entry survives a system crash.
 - Extracted content is written to **stdout**; status notices (e.g. `Output written to <file>`) and error messages go to **stderr**, so a piped stdout stays clean.
 - The exit code classifies the failure so a calling script or agent can branch without parsing stderr. `0` is success; any error the CLI does not recognize stays `1` (unchanged from prior behavior). Recognized failure categories use codes `2`–`6`:
 
@@ -315,6 +315,14 @@ defuddle parse https://blog.example.com/post --markdown
 defuddle parse --render --render-wait networkidle https://example.com/spa-article --markdown
 ```
 
+### Read one Go declaration
+
+```bash
+defuddle parse 'https://pkg.go.dev/encoding/json#Decoder.Decode' --markdown
+```
+
+Use `--json` to read the package path, version, and selected symbol from `variables`. [Supported Go fragments](extractors.md#go-package-documentation)
+
 ### Get just the title
 
 ```bash
@@ -339,39 +347,4 @@ defuddle parse https://example.com --debug --json 2>/dev/null | jq '.debugInfo'
 defuddle parse https://example.com/private \
   -H "Authorization: Bearer mytoken" \
   -H "Cookie: session=abc123"
-
-
-## Generic extraction engine
-
-Defuddle uses go-trafilatura v2.2.6 for generic article extraction, with its
-native fallback enabled. Site-specific extractors, Defuddle metadata, CJK-aware
-word counts, HTML safety processing, and Markdown conversion remain available.
-A matching `ContentSelector` takes the first subtree before site dispatch; a
-selector miss continues normal extraction.
-
-The five removal controls (`RemoveExactSelectors`, `RemovePartialSelectors`,
-`RemoveHiddenElements`, `RemoveLowScoring`, `RemoveContentPatterns`) are
-deprecated compatibility fields. Individual combinations have no effect on
-extraction. Setting all five to false bypasses extraction and processes the
-selected subtree or body; the CLI's `--no-clutter-removal` retains this behavior.
-`RemoveImages` remains effective on every path. The six processor gates retain
-their defaults and control normalization independently of basic preservation.
-
-The adapter preserves selected block and inline code, including whitespace and
-language attributes, supported MathML/KaTeX/MWE math, and supported local
-footnote relationships. Referenced definitions appear once in reference order.
-Disabled normalization still preserves already-supported safe markup. Arbitrary
-widgets, canvas equations, remote footnotes, and ambiguous IDs are outside this
-contract.
-
-Upstream failures, panics, unusable results, or malformed preservation markers
-recover using a marker-free, processed body snapshot. Recovery favors retaining
-content and may include page clutter. Debug processing steps report the reason.
-Cancellation and acquisition, parsing, or serialization failures remain errors.
-The adapter resolves links using the page/base URL and sanitizes restored
-fragments and complete output.
-
-The library remains Chrome-free. Consumers keep their existing Defuddle calls
-and need dependency bumps after release. Release the library before updating
-released CLI or consumer pins; workspace builds alone do not prove standalone
-installation.
+```

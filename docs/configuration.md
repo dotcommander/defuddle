@@ -41,25 +41,13 @@ d, _ := defuddle.NewDefuddle(html, &defuddle.Options{
 
 ## Clutter Removal
 
-The five removal fields are deprecated compatibility controls. Their effective
-values default to `true` when nil. Individual combinations no longer change
-extraction: Trafilatura owns generic content selection, with comments excluded,
-native fallback enabled, and links and tables retained.
-
-Set **all five** to `false` to bypass extraction and process the body (or a
-matching `ContentSelector`). Formatting, URL resolution, safety processing, and
-`RemoveImages` still apply. This preserves `--no-clutter-removal`:
+Set `PreserveBody` to process the whole body. It still resolves links, sanitizes HTML, and honors `RemoveImages`. The CLI equivalent is `--no-clutter-removal`.
 
 ```go
-// Equivalent to --no-clutter-removal in the CLI
-opts := &defuddle.Options{
-    RemoveExactSelectors:   defuddle.PtrBool(false),
-    RemovePartialSelectors: defuddle.PtrBool(false),
-    RemoveHiddenElements:   defuddle.PtrBool(false),
-    RemoveLowScoring:       defuddle.PtrBool(false),
-    RemoveContentPatterns:  defuddle.PtrBool(false),
-}
+opts := &defuddle.Options{PreserveBody: true}
 ```
+
+A matching `ContentSelector` takes precedence. On a selector miss, `PreserveBody` uses the body. For compatibility, explicitly setting all five deprecated removal flags to false also enables whole-body processing.
 
 ## Content Selection
 
@@ -101,7 +89,7 @@ opts := &defuddle.Options{
 
 ### MaxConcurrency
 
-Controls parallel URL fetching in `ParseFromURLs`:
+Controls parallel URL fetching in both batch APIs. `ParseFromURLs` returns an ordered slice. `ParseFromURLsSeq` yields indexed results as they finish.
 
 ```go
 opts := &defuddle.Options{MaxConcurrency: 10} // default: 5
@@ -161,21 +149,6 @@ opts := &defuddle.Options{
 }
 ```
 
-### Custom processor settings
-
-Each `Process*` flag enables its stage. The corresponding `CodeOptions`,
-`ImageOptions`, `HeadingOptions`, `MathOptions`, `FootnoteOptions`, or
-`RoleOptions` pointer configures that stage; a pointer alone does not enable it.
-Nil pointers retain the existing default processing path. Non-nil role and
-footnote options use the configurable processors within the selected content
-root, including footnote section generation there.
-
-Custom options expose the behavior already supported by those processors.
-Image lazy-loading, responsive, alt-text, optimization, and maximum-size fields
-remain outside this change; forwarding them does not add implementations.
-Footnote section locations retain the existing `end`, `after-content`, and
-`custom` behavior rather than adding new placement modes.
-
 ## Debug Mode
 
 ```go
@@ -206,9 +179,10 @@ Debug output includes:
 | Markdown | false |
 | SeparateMarkdown | false |
 | Debug | false |
+| PreserveBody | false |
 | RemoveImages | false |
 | All removal flags | true (when nil) |
 | All process flags | false |
 | MaxConcurrency | 5 |
 | HTTP timeout | 30s (library and CLI) |
-| Max response size | 5 MB |
+| Max response size | 5 MiB before charset decoding |
