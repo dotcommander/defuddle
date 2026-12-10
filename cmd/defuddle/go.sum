@@ -18,8 +18,8 @@ github.com/chromedp/cdproto v0.161.4 h1:lMWsyz5BfEN/fIbwBHOkHADTTslpwDRfpB6aflCz
 github.com/chromedp/cdproto v0.161.4/go.mod h1:h68JaIuFr9o3yiayxEYhBdvaxgYO3shDrPSYhNlyfu0=
 github.com/chromedp/chromedp v0.24.8 h1:4G5nbRfAwyd77xBn9W0xstMOBUlWjzeE6q6APQDmKjg=
 github.com/chromedp/chromedp v0.24.8/go.mod h1:hbK42YeL5ZGITwaX49ro9A1DEWaE3wIPkcHvkKv9Kfo=
-github.com/dotcommander/defuddle v0.19.0 h1:tUGa1tbNUdJk/19EaZJTN9I0hS+NKPP2lBQITHnIjZg=
-github.com/dotcommander/defuddle v0.19.0/go.mod h1:DGwts9vJH0moyZ1XikGYq0m1B7wQrT+nOZXChyEll68=
+github.com/dotcommander/defuddle v0.20.0 h1:XWB5NNS/LPUNGh/HaKghWWev1w07zhWsL87fdrP2wSo=
+github.com/dotcommander/defuddle v0.20.0/go.mod h1:DGwts9vJH0moyZ1XikGYq0m1B7wQrT+nOZXChyEll68=
 github.com/forPelevin/gomoji v1.4.1 h1:7U+Bl8o6RV/dOQz7coQFWj/jX6Ram6/cWFOuFDEPEUo=
 github.com/forPelevin/gomoji v1.4.1/go.mod h1:mM6GtmCgpoQP2usDArc6GjbXrti5+FffolyQfGgPboQ=
 github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3 h1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=
