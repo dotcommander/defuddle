@@ -28,6 +28,19 @@ import (
 //	});
 //
 // toRemove.forEach(element => element.remove());
+// isFootnoteRefAnchor reports whether a selection is an anchor inside a standardized
+// footnote reference (<sup id="fnref:...">).
+func isFootnoteRefAnchor(child *goquery.Selection) bool {
+	if !child.Is("a") {
+		return false
+	}
+	if child.Parent().Is(`sup[id^="fnref:"]`) {
+		return true
+	}
+	href, _ := child.Attr("href")
+	return strings.HasPrefix(href, "#fn:") && child.Closest(`sup[id^="fnref:"]`).Length() > 0
+}
+
 // removeNavigationElements removes navigation elements from heading
 func (p *HeadingProcessor) removeNavigationElements(s *goquery.Selection) {
 	var toRemove []*goquery.Selection
@@ -35,8 +48,8 @@ func (p *HeadingProcessor) removeNavigationElements(s *goquery.Selection) {
 	s.Find("*").Each(func(_ int, child *goquery.Selection) {
 		shouldRemove := false
 
-		// Remove anchor links with hash
-		if child.Is("a") {
+		// Remove anchor links with hash, except footnote references
+		if child.Is("a") && !isFootnoteRefAnchor(child) {
 			href, hasHref := child.Attr("href")
 			if hasHref && (strings.Contains(href, "#") || strings.HasPrefix(href, "#")) {
 				shouldRemove = true
@@ -53,10 +66,17 @@ func (p *HeadingProcessor) removeNavigationElements(s *goquery.Selection) {
 			shouldRemove = true
 		}
 
-		// Remove spans/divs containing anchor links
+		// Remove spans/divs containing non-footnote anchor links
 		if child.Is("span, div") {
-			anchor := child.Find("a[href^=\"#\"]")
-			if anchor.Length() > 0 {
+			hasNonFootnoteAnchor := false
+			child.Find(`a[href^="#"]`).EachWithBreak(func(_ int, a *goquery.Selection) bool {
+				if !isFootnoteRefAnchor(a) {
+					hasNonFootnoteAnchor = true
+					return false
+				}
+				return true
+			})
+			if hasNonFootnoteAnchor {
 				shouldRemove = true
 			}
 		}

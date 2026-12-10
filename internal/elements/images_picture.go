@@ -50,8 +50,8 @@ func transformPicture(el *goquery.Selection) {
 		if currentSrc == "" || !isValidImageURL(currentSrc) {
 			// Try extracting from img's own srcset or bestSrcset
 			imgSrcset := img.AttrOr("srcset", bestSrcset)
-			if firstURL := extractFirstURLFromSrcset(imgSrcset); firstURL != "" && isValidImageURL(firstURL) {
-				img.SetAttr("src", firstURL)
+			if bestURL := extractLargestURLFromSrcset(imgSrcset); bestURL != "" && isValidImageURL(bestURL) {
+				img.SetAttr("src", bestURL)
 			}
 		}
 	}
@@ -63,14 +63,14 @@ func transformPicture(el *goquery.Selection) {
 }
 
 // bestSourceSrcset returns the srcset of the best <source> in sources and the
-// first URL within it, or empty strings if there is no usable source.
-func bestSourceSrcset(sources []*goquery.Selection) (srcset, firstURL string) {
+// largest URL within it, or empty strings if there is no usable source.
+func bestSourceSrcset(sources []*goquery.Selection) (srcset, bestURL string) {
 	best := selectBestSource(sources)
 	if best == nil {
 		return "", ""
 	}
 	if s, ok := best.Attr("srcset"); ok && s != "" {
-		return s, extractFirstURLFromSrcset(s)
+		return s, extractLargestURLFromSrcset(s)
 	}
 	return "", ""
 }

@@ -16,6 +16,14 @@ var errRenderFrameUnavailable = errors.New("render snapshot: main frame unavaila
 type htmlSnapshot struct {
 	HTML     string `json:"html"`
 	TooLarge bool   `json:"tooLarge"`
+	URL      string `json:"-"`
+}
+
+func frameURL(frame *cdp.Frame) string {
+	if frame == nil {
+		return ""
+	}
+	return frame.URL + frame.URLFragment
 }
 
 // Use a separate JS world so page-defined DOM getters, String.prototype,
@@ -33,7 +41,12 @@ func isolatedSnapshot(limit int) chromedp.Action[htmlSnapshot] {
 		if err != nil {
 			return htmlSnapshot{}, err
 		}
-		return chromedp.Evaluate[htmlSnapshot](snapshotExpression(limit), func(params *runtime.EvaluateParams) { params.ContextID = world.ExecutionContextID })(ctx, t)
+		snapshot, err := chromedp.Evaluate[htmlSnapshot](snapshotExpression(limit), func(params *runtime.EvaluateParams) { params.ContextID = world.ExecutionContextID })(ctx, t)
+		if err != nil {
+			return htmlSnapshot{}, err
+		}
+		snapshot.URL = frameURL(tree.FrameTree.Frame)
+		return snapshot, nil
 	}
 }
 

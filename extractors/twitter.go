@@ -2,6 +2,7 @@ package extractors
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 	"golang.org/x/net/html"
@@ -9,8 +10,9 @@ import (
 
 // Pre-compiled regex patterns for Twitter extraction.
 var (
-	twitterImageNameRe = regexp.MustCompile(`&name=\w+$`)
-	twitterStatusRe    = regexp.MustCompile(`status/(\d+)`)
+	twitterImageNameRe  = regexp.MustCompile(`&name=\w+$`)
+	twitterStatusRe     = regexp.MustCompile(`status/(\d+)`)
+	twitterStatusHrefRe = regexp.MustCompile(`^(?:https?://(?:www\.)?(?:x|twitter)\.com)?/(\w{1,15})/status/(\d+)/?(?:[?#]|$)`)
 )
 
 // TwitterExtractor handles Twitter/X content extraction
@@ -139,9 +141,7 @@ func findTweets(document *goquery.Document) []*goquery.Selection {
 
 	if timeline.Length() > 0 {
 		// Try to find tweets within the timeline
-		timeline.Find(`article[data-testid="tweet"]`).Each(func(_ int, s *goquery.Selection) {
-			allTweets = append(allTweets, s)
-		})
+		allTweets = findTweetElements(timeline)
 
 		// Filter out recommended tweets after section/h2 boundary
 		// (e.g. "Discover more" sections). TS uses compareDocumentPosition;
@@ -159,10 +159,12 @@ func findTweets(document *goquery.Document) []*goquery.Selection {
 
 	// Fallback: Try to find tweets anywhere in the document if timeline method fails
 	if len(allTweets) == 0 {
+		allTweets = findTweetElements(document.Selection)
+	}
+
+	if len(allTweets) == 0 {
 		// Try alternative tweet selectors
 		tweetSelectors := []string{
-			`article[data-testid="tweet"]`,
-			`[data-testid="tweet"]`,
 			`.tweet`,
 			`article[role="article"]`,
 			`div[data-tweet-id]`,
@@ -226,4 +228,122 @@ func (t *TwitterExtractor) CanExtract() bool {
 // Name returns the name of the extractor
 func (t *TwitterExtractor) Name() string {
 	return "TwitterExtractor"
+}
+
+// findTweetElements locates tweet containers inside container, preferring
+// legacy [data-testid="tweet"] elements and falling back to top-level article
+// elements that contain a status link (redesigned X DOM).
+func findTweetElements(container *goquery.Selection) []*goquery.Selection {
+	if container == nil || container.Length() == 0 {
+		return nil
+	}
+	var tweets []*goquery.Selection
+	container.Find(`[data-testid="tweet"]`).Each(func(_ int, s *goquery.Selection) {
+		tweets = append(tweets, s)
+	})
+	if len(tweets) > 0 {
+		return tweets
+	}
+	containerNode := container.Get(0)
+	container.Find("article").Each(func(_ int, s *goquery.Selection) {
+		if hasAncestorTag(containerNode, s.Get(0), "article") {
+			return
+		}
+		if _, _, _, ok := findTweetStatusLink(s); ok {
+			tweets = append(tweets, s)
+		}
+	})
+	return tweets
+}
+
+// ownElements returns matches of selector inside root whose ancestor chain up
+// to root does not pass through another article or [data-slot="embedded-tweet-frame"].
+func ownElements(root *goquery.Selection, selector string) []*goquery.Selection {
+	if root == nil || root.Length() == 0 {
+		return nil
+	}
+	rootNode := root.Get(0)
+	var out []*goquery.Selection
+	root.Find(selector).Each(func(_ int, s *goquery.Selection) {
+		if isOwnTweetDescendant(rootNode, s.Get(0)) {
+			out = append(out, s)
+		}
+	})
+	return out
+}
+
+func isOwnTweetDescendant(rootNode, node *html.Node) bool {
+	if node == nil {
+		return false
+	}
+	for cur := node.Parent; cur != nil && cur != rootNode; cur = cur.Parent {
+		if cur.Type != html.ElementNode {
+			continue
+		}
+		if cur.Data == "article" || nodeHasAttr(cur, "data-slot", "embedded-tweet-frame") {
+			return false
+		}
+	}
+	return true
+}
+
+func hasAncestorTag(rootNode, node *html.Node, tag string) bool {
+	if node == nil {
+		return false
+	}
+	for cur := node.Parent; cur != nil && cur != rootNode; cur = cur.Parent {
+		if cur.Type == html.ElementNode && cur.Data == tag {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAncestorAttr(rootNode, node *html.Node, key, val string) bool {
+	if node == nil {
+		return false
+	}
+	for cur := node.Parent; cur != nil && cur != rootNode; cur = cur.Parent {
+		if cur.Type == html.ElementNode && nodeHasAttr(cur, key, val) {
+			return true
+		}
+	}
+	return false
+}
+
+func nodeHasAttr(n *html.Node, key, val string) bool {
+	for _, a := range n.Attr {
+		if a.Key == key && a.Val == val {
+			return true
+		}
+	}
+	return false
+}
+
+// findTweetStatusLink returns the handle, status ID, and href of the tweet's
+// own status link, if present.
+func findTweetStatusLink(tweet *goquery.Selection) (handle, id, href string, ok bool) {
+	for _, a := range ownElements(tweet, "a[href]") {
+		raw, exists := a.Attr("href")
+		if !exists {
+			continue
+		}
+		raw = strings.TrimSpace(raw)
+		if m := twitterStatusHrefRe.FindStringSubmatch(raw); len(m) == 3 {
+			return m[1], m[2], raw, true
+		}
+	}
+	return "", "", "", false
+}
+
+// findTweetTextElement returns the tweet's own text container, preferring
+// [data-testid="tweetText"] and falling back to div[dir="auto"][lang].
+func findTweetTextElement(tweet *goquery.Selection) *goquery.Selection {
+	if els := ownElements(tweet, `[data-testid="tweetText"]`); len(els) > 0 {
+		return els[0]
+	}
+	if els := ownElements(tweet, `div[dir="auto"][lang]`); len(els) > 0 {
+		return els[0]
+	}
+	return &goquery.Selection{}
 }

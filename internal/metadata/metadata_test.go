@@ -16,8 +16,6 @@ func parseDoc(t *testing.T, html string) *goquery.Document {
 	return doc
 }
 
-func ptr(s string) *string { return &s }
-
 func TestExtract_Title(t *testing.T) {
 	t.Parallel()
 	doc := parseDoc(t, `<html><head><title>My Page Title</title></head><body></body></html>`)
@@ -30,7 +28,7 @@ func TestExtract_Description(t *testing.T) {
 	doc := parseDoc(t, `<html><head>
 		<meta name="description" content="A description of the page">
 	</head><body></body></html>`)
-	tags := []MetaTag{{Name: ptr("description"), Content: ptr("A description of the page")}}
+	tags := []MetaTag{{Name: new("description"), Content: new("A description of the page")}}
 	m := Extract(doc, nil, tags, "")
 	assert.Equal(t, "A description of the page", m.Description)
 }
@@ -41,7 +39,7 @@ func TestExtract_OGTitle(t *testing.T) {
 		<title>Fallback Title</title>
 		<meta property="og:title" content="OG Title">
 	</head><body></body></html>`)
-	tags := []MetaTag{{Property: ptr("og:title"), Content: ptr("OG Title")}}
+	tags := []MetaTag{{Property: new("og:title"), Content: new("OG Title")}}
 	m := Extract(doc, nil, tags, "")
 	// og:title should take precedence or be present
 	assert.Contains(t, []string{"OG Title", "Fallback Title"}, m.Title)
@@ -52,7 +50,7 @@ func TestExtract_OGDescription(t *testing.T) {
 	doc := parseDoc(t, `<html><head>
 		<meta property="og:description" content="OG Description">
 	</head><body></body></html>`)
-	tags := []MetaTag{{Property: ptr("og:description"), Content: ptr("OG Description")}}
+	tags := []MetaTag{{Property: new("og:description"), Content: new("OG Description")}}
 	m := Extract(doc, nil, tags, "")
 	assert.Equal(t, "OG Description", m.Description)
 }
@@ -62,7 +60,7 @@ func TestExtract_OGImage(t *testing.T) {
 	doc := parseDoc(t, `<html><head>
 		<meta property="og:image" content="https://example.com/image.jpg">
 	</head><body></body></html>`)
-	tags := []MetaTag{{Property: ptr("og:image"), Content: ptr("https://example.com/image.jpg")}}
+	tags := []MetaTag{{Property: new("og:image"), Content: new("https://example.com/image.jpg")}}
 	m := Extract(doc, nil, tags, "")
 	assert.Equal(t, "https://example.com/image.jpg", m.Image)
 }
@@ -74,8 +72,8 @@ func TestExtract_TwitterCard(t *testing.T) {
 		<meta name="twitter:description" content="Twitter Desc">
 	</head><body></body></html>`)
 	tags := []MetaTag{
-		{Name: ptr("twitter:title"), Content: ptr("Twitter Title")},
-		{Name: ptr("twitter:description"), Content: ptr("Twitter Desc")},
+		{Name: new("twitter:title"), Content: new("Twitter Title")},
+		{Name: new("twitter:description"), Content: new("Twitter Desc")},
 	}
 	m := Extract(doc, nil, tags, "")
 	// Twitter metadata should be used as fallback
@@ -87,7 +85,7 @@ func TestExtract_Author(t *testing.T) {
 	doc := parseDoc(t, `<html><head>
 		<meta name="author" content="Jane Doe">
 	</head><body></body></html>`)
-	tags := []MetaTag{{Name: ptr("author"), Content: ptr("Jane Doe")}}
+	tags := []MetaTag{{Name: new("author"), Content: new("Jane Doe")}}
 	m := Extract(doc, nil, tags, "")
 	assert.Equal(t, "Jane Doe", m.Author)
 }
@@ -97,7 +95,7 @@ func TestExtract_Published(t *testing.T) {
 	doc := parseDoc(t, `<html><head>
 		<meta property="article:published_time" content="2024-03-15T10:00:00Z">
 	</head><body></body></html>`)
-	tags := []MetaTag{{Property: ptr("article:published_time"), Content: ptr("2024-03-15T10:00:00Z")}}
+	tags := []MetaTag{{Property: new("article:published_time"), Content: new("2024-03-15T10:00:00Z")}}
 	m := Extract(doc, nil, tags, "")
 	assert.Contains(t, m.Published, "2024")
 }
@@ -107,7 +105,7 @@ func TestExtract_Domain(t *testing.T) {
 	doc := parseDoc(t, `<html><head>
 		<meta property="og:url" content="https://www.example.com/page">
 	</head><body></body></html>`)
-	tags := []MetaTag{{Property: ptr("og:url"), Content: ptr("https://www.example.com/page")}}
+	tags := []MetaTag{{Property: new("og:url"), Content: new("https://www.example.com/page")}}
 	m := Extract(doc, nil, tags, "https://www.example.com/page")
 	assert.Contains(t, m.Domain, "example.com")
 }
@@ -172,7 +170,7 @@ func TestGetLanguage_HtmlLangUnderscore(t *testing.T) {
 func TestGetLanguage_OgLocale(t *testing.T) {
 	t.Parallel()
 	doc := parseDoc(t, `<html><head></head><body></body></html>`)
-	tags := []MetaTag{{Property: ptr("og:locale"), Content: ptr("fr_FR")}}
+	tags := []MetaTag{{Property: new("og:locale"), Content: new("fr_FR")}}
 	lang := getLanguage(doc, nil, tags)
 	assert.Equal(t, "fr-FR", lang)
 }
@@ -180,7 +178,7 @@ func TestGetLanguage_OgLocale(t *testing.T) {
 func TestGetLanguage_ContentLanguageMeta(t *testing.T) {
 	t.Parallel()
 	doc := parseDoc(t, `<html><head></head><body></body></html>`)
-	tags := []MetaTag{{Name: ptr("content-language"), Content: ptr("de")}}
+	tags := []MetaTag{{Name: new("content-language"), Content: new("de")}}
 	lang := getLanguage(doc, nil, tags)
 	assert.Equal(t, "de", lang)
 }
@@ -200,7 +198,7 @@ func TestGetLanguage_PriorityOrder(t *testing.T) {
 	t.Parallel()
 	// html[lang] should take priority over og:locale
 	doc := parseDoc(t, `<html lang="en"><head></head><body></body></html>`)
-	tags := []MetaTag{{Property: ptr("og:locale"), Content: ptr("fr_FR")}}
+	tags := []MetaTag{{Property: new("og:locale"), Content: new("fr_FR")}}
 	lang := getLanguage(doc, nil, tags)
 	assert.Equal(t, "en", lang, "html[lang] should take priority")
 }

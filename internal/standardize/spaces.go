@@ -18,13 +18,15 @@ var (
 	spacesAroundNlRe   = regexp.MustCompile(`[ \t]*\n[ \t]*`)
 	threeSpacesRe      = regexp.MustCompile(`[ \t]{3,}`)
 	onlySpacesRe       = regexp.MustCompile(`^[ ]+$`)
-	spaceBeforePunctRe = regexp.MustCompile(`\s+([,.!?:;])`)
+	spaceBeforePunctRe       = regexp.MustCompile(`\s+([,.!?:;])`)
+	spaceBeforeFrenchPunctRe = regexp.MustCompile(`\s+([,.])`)
+	frenchLangRe             = regexp.MustCompile(`(?i)^fr(?:[-_]|$)`)
 	zeroWidthCharsRe   = regexp.MustCompile(`[\x{200C}\x{200B}\x{200D}\x{200E}\x{200F}\x{FEFF}]+`)
 	multiNbspRe        = regexp.MustCompile(`(?:\xA0){2,}`)
 	blockStartSpaceRe  = regexp.MustCompile(`^[\n\r\t \x{200C}\x{200B}\x{200D}\x{200E}\x{200F}\x{FEFF}\x{A0}]*$`)
 	inlineStartSpaceRe = regexp.MustCompile(`^[\n\r\t\x{200C}\x{200B}\x{200D}\x{200E}\x{200F}\x{FEFF}]*$`)
-	startsWithPunctRe  = regexp.MustCompile(`^[,.!?:;)\]]`)
-	endsWithPunctRe    = regexp.MustCompile(`[,.!?:;(\[]\s*$`)
+	startsWithPunctRe = regexp.MustCompile("^[,.!?:;)\\]\u201d\u2019'\u2014\u2013]")
+	endsWithPunctRe   = regexp.MustCompile("[,.!?:;(\\[\u201c\u2018'\u2014\u2013]\\s*$")
 )
 
 // isWordChar reports whether s (a single-character string) is an ASCII word

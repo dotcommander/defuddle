@@ -180,3 +180,93 @@ func TestParseFromURL_DefaultsPreservedWhenNoFlags(t *testing.T) {
 		t.Errorf("default User-Agent: got %q, want prefix %q", gotUA, "Mozilla/5.0")
 	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestBuildHTTPClient_RedirectIDNCredentialScoping(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		startURL       string
+		redirectURL    string
+		wantPreserved  bool
+	}{
+		{
+			name:          "strips credentials on distinct IDN sigma redirect",
+			startURL:      "https://βόλος.example/start",
+			redirectURL:   "https://βόλοσ.example/steal",
+			wantPreserved: false,
+		},
+		{
+			name:          "preserves credentials on unicode to punycode redirect",
+			startURL:      "https://bücher.example/start",
+			redirectURL:   "https://xn--bcher-kva.example/final",
+			wantPreserved: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fetch, err := buildHTTPClient("", []string{"Authorization: Bearer secret", "X-Secret: top"}, "", 5*time.Second)
+			if err != nil {
+				t.Fatalf("buildHTTPClient: %v", err)
+			}
+
+			var redirectedHeaders http.Header
+			hop := 0
+			fetch.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				hop++
+				if hop == 1 {
+					return &http.Response{
+						StatusCode: http.StatusFound,
+						Header:     http.Header{"Location": {tc.redirectURL}},
+						Body:       http.NoBody,
+						Request:    req,
+					}, nil
+				}
+				redirectedHeaders = req.Header.Clone()
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"text/html; charset=utf-8"}},
+					Body:       http.NoBody,
+					Request:    req,
+				}, nil
+			})
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tc.startURL, nil)
+			if err != nil {
+				t.Fatalf("NewRequestWithContext: %v", err)
+			}
+			for key, values := range fetch.headers {
+				for _, value := range values {
+					req.Header.Add(key, value)
+				}
+			}
+
+			resp, err := fetch.client.Do(req)
+			if err != nil {
+				t.Fatalf("Do: %v", err)
+			}
+			_ = resp.Body.Close()
+
+			if hop != 2 {
+				t.Fatalf("expected 2 hops, got %d", hop)
+			}
+			for _, name := range []string{"Authorization", "X-Secret"} {
+				got := redirectedHeaders.Get(name)
+				if tc.wantPreserved && got == "" {
+					t.Errorf("redirected request missing %s", name)
+				}
+				if !tc.wantPreserved && got != "" {
+					t.Errorf("redirected request leaked %s=%q", name, got)
+				}
+			}
+		})
+	}
+}

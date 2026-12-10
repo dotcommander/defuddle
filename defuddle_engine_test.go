@@ -32,11 +32,11 @@ func TestEngineRemovalCompatibility(t *testing.T) {
 	t.Parallel()
 	source := `<body><article><p>` + strings.Repeat(engineProse, 6) + `</p></article><nav><a href="/nav">navigation unrelated</a></nav></body>`
 	def := engineParse(t, source, nil)
-	partial := engineParse(t, source, &Options{RemoveExactSelectors: PtrBool(false), RemoveHiddenElements: PtrBool(false)})
+	partial := engineParse(t, source, &Options{RemoveExactSelectors: new(false), RemoveHiddenElements: new(false)})
 	if def.Content != partial.Content {
 		t.Fatal("partial removal switches changed extraction")
 	}
-	bypass := engineParse(t, source, &Options{RemoveExactSelectors: PtrBool(false), RemovePartialSelectors: PtrBool(false), RemoveHiddenElements: PtrBool(false), RemoveLowScoring: PtrBool(false), RemoveContentPatterns: PtrBool(false)})
+	bypass := engineParse(t, source, &Options{RemoveExactSelectors: new(false), RemovePartialSelectors: new(false), RemoveHiddenElements: new(false), RemoveLowScoring: new(false), RemoveContentPatterns: new(false)})
 	if !strings.Contains(bypass.Content, "navigation unrelated") {
 		t.Fatal("all-false bypass discarded body")
 	}

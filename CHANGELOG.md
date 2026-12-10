@@ -10,6 +10,35 @@ All notable changes to this project will be documented in this file. The format 
 
 ---
 
+## [v0.19.0] — 2026-12-09
+
+### Added
+
+- Export public type aliases for element processing options (`CodeBlockProcessingOptions`, `ImageProcessingOptions`, `HeadingProcessingOptions`, `MathProcessingOptions`, `FootnoteProcessingOptions`, `RoleProcessingOptions`) and debug structures (`DebugInfo`, `DebugProcessingStep`) from the root `defuddle` package.
+- Support redesigned X/Twitter tweet DOM structures, including `article` fallback containers, redesigned author extraction, and Snowflake ID UTC date derivation.
+- Support Substack `<script id="preloads-json">` and `window._preloads = JSON.parse(...)` payloads.
+- Extract inline LaTeXML (arXiv) footnotes (`span.ltx_note.ltx_role_footnote`) and render arXiv equation tables in Markdown output.
+- Preserve multi-image `<figure>` groups and enclosing image links during image standardization and Markdown rendering.
+
+### Changed
+
+- Preserve the final post-redirect browser frame URL when rendering with `--render` and `--render-auto` so relative URLs and metadata resolve against the navigated page.
+- Forward `--user-agent` and custom `User-Agent` headers through Chrome's User-Agent setting rather than custom request headers, avoiding stripped headers on cross-origin subrequests.
+- Upgrade library, CLI, and linter dependencies (`goquery` v1.14.0, `kong` v1.17.0, `chromedp` v0.24.8, `cdproto` v0.161.4, `golang.org/x/net` v0.64.0, `golangci-lint` v2.16.0 with `modernize`), remove the `golang.org/x/sync` direct dependency from the root module, and strip debug symbols in `task build`.
+
+### Security
+
+- Harden `SanitizeUnsafe` to remove active SVG animation and template elements (`animate*`, `set`, `discard`, `template`) while preserving MathML context, and reject unsafe schemes in lazy image `src` and `srcset` attributes.
+- Compare same-origin hosts in CLI header scoping using IDNA ASCII normalization and IPv6-aware address parsing.
+
+### Fixed
+
+- Ignore aborted per-request CDP `-32602` interception errors during Chrome header scoping, and treat Linux `ENOTSUP`/`EOPNOTSUPP` xattr errors as empty extended attributes on filesystems without xattr support.
+- Fix Bluesky thread grouping when the root handle is missing, C2 Wiki URL host/path validation, Hacker News author selectors, and stale YouTube player-response filtering.
+- Improve lazy-image `srcset` selection for CDN URLs containing commas, wrap preformatted and multi-line `<code>` blocks cleanly, preserve footnote references in headings, and avoid stripping empty links inside Markdown code fences.
+
+---
+
 ## [v0.18.0] — 2026-12-09
 
 ### Added

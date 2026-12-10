@@ -4,11 +4,11 @@ go 1.26.4
 
 require (
 	codeberg.org/readeck/go-readability/v2 v2.1.3
-	github.com/PuerkitoBio/goquery v1.13.0
-	github.com/alecthomas/kong v1.16.1
-	github.com/dotcommander/defuddle v0.16.0
+	github.com/PuerkitoBio/goquery v1.14.0
+	github.com/alecthomas/kong v1.17.0
+	github.com/dotcommander/defuddle v0.18.0
 	github.com/markusmobius/go-trafilatura/v2 v2.2.6
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 )
 
 require (
@@ -29,9 +29,8 @@ require (
 	github.com/rs/zerolog v1.35.1 // indirect
 	github.com/wasilibs/go-re2 v1.13.0 // indirect
 	github.com/yosssi/gohtml v0.0.0-20201013000340-ee4748c638f4 // indirect
-	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
 
 replace github.com/dotcommander/defuddle => ../..

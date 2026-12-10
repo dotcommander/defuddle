@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -99,6 +100,9 @@ func linuxOutputXattrs(fd int) (map[string][]byte, error) {
 	list := make([]byte, 64*1024)
 	n, err := unix.Flistxattr(fd, list)
 	if err != nil {
+		if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) {
+			return map[string][]byte{}, nil
+		}
 		return nil, err
 	}
 	attrs := make(map[string][]byte)

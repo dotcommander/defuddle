@@ -13,8 +13,6 @@ import (
 // Pre-compiled regex patterns for image processing (matching TS patterns).
 var (
 	b64DataURLRe      = regexp.MustCompile(`^data:image/([^;]+);base64,`)
-	srcsetPatternRe   = regexp.MustCompile(`\.(jpg|jpeg|png|webp)\s+\d`)
-	srcPatternRe      = regexp.MustCompile(`(?i)^\s*\S+\.(jpg|jpeg|png|webp)\S*\s*$`)
 	imageURLRe        = regexp.MustCompile(`(?i)\.(jpg|jpeg|png|webp|gif|avif)(\?.*)?$`)
 	widthPatternRe    = regexp.MustCompile(`\s(\d+)w`)
 	dprPatternRe      = regexp.MustCompile(`dpr=(\d+(?:\.\d+)?)`)
@@ -22,7 +20,6 @@ var (
 	srcsetEntryRe     = regexp.MustCompile(`(.+?)\s+(\d+(?:\.\d+)?[wx])`)
 	filenamePatternRe = regexp.MustCompile(`(?i)^[\w\-./\\]+\.(jpg|jpeg|png|gif|webp|svg)$`)
 	datePatternRe     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	imageExtRe        = regexp.MustCompile(`(?i)\.(jpg|jpeg|png|webp|gif)(\?.*)?$`)
 
 	trackingPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)pixel\.gif`),

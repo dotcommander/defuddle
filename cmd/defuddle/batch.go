@@ -99,9 +99,7 @@ func streamBatch(ctx context.Context, input io.ReadCloser, output io.Writer, con
 
 	urls := make(chan string)
 	scanDone := make(chan error, 1)
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		defer close(urls)
 		scanner := newBatchScanner(reader)
 		for scanner.Scan() {
@@ -121,7 +119,7 @@ func streamBatch(ctx context.Context, input io.ReadCloser, output io.Writer, con
 		} else {
 			scanDone <- batchScanError(scanner.Err())
 		}
-	}()
+	})
 
 	type completed struct {
 		index int
@@ -164,9 +162,7 @@ func streamBatch(ctx context.Context, input io.ReadCloser, output io.Writer, con
 			}
 			index := dispatched
 			dispatched++
-			workers.Add(1)
-			go func() {
-				defer workers.Done()
+			workers.Go(func() {
 				result, err := parse(workCtx, url)
 				if err != nil && !continueOnError {
 					// Earlier requests retain their context so the fatal error
@@ -177,7 +173,7 @@ func streamBatch(ctx context.Context, input io.ReadCloser, output io.Writer, con
 				case results <- completed{index, defuddle.URLResult{URL: url, Result: result, Err: err}}:
 				case <-workCtx.Done():
 				}
-			}()
+			})
 		case r := <-results:
 			pending[r.index] = r.value
 			for {

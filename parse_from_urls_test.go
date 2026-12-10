@@ -314,21 +314,21 @@ func TestParseFromURLs_MaxConcurrency(t *testing.T) {
 		holdEvery = 30 * time.Millisecond
 	)
 
-	var inFlight int32
-	var peak int32
+	var inFlight atomic.Int32
+	var peak atomic.Int32
 
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		cur := atomic.AddInt32(&inFlight, 1)
+		cur := inFlight.Add(1)
 		// Track the high-water mark via CAS so concurrent updates don't lose
 		// observations.  This is the load-bearing assertion of the test.
 		for {
-			old := atomic.LoadInt32(&peak)
-			if cur <= old || atomic.CompareAndSwapInt32(&peak, old, cur) {
+			old := peak.Load()
+			if cur <= old || peak.CompareAndSwap(old, cur) {
 				break
 			}
 		}
 		time.Sleep(holdEvery)
-		atomic.AddInt32(&inFlight, -1)
+		inFlight.Add(-1)
 	})
 
 	urls := make([]string, urlCount)
@@ -345,7 +345,7 @@ func TestParseFromURLs_MaxConcurrency(t *testing.T) {
 	for i, r := range results {
 		require.NoError(t, r.Err, "result[%d] unexpected error", i)
 	}
-	observed := atomic.LoadInt32(&peak)
+	observed := peak.Load()
 	assert.LessOrEqual(t, int(observed), limit,
 		"peak in-flight requests %d exceeded MaxConcurrency=%d", observed, limit)
 	assert.Greater(t, int(observed), 0, "expected at least one in-flight request to be observed")

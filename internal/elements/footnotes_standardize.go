@@ -22,27 +22,63 @@ import (
 func (p *FootnoteProcessor) collectFootnoteDefinitions(scope *goquery.Selection) map[int]*footnoteEntry {
 	result := make(map[int]*footnoteEntry)
 	count := 1
-	processedIDs := make(map[string]bool)
+	byID := make(map[string][]*footnoteEntry)
 
 	scope.Find(FootnoteListSelectors).Each(func(_ int, list *goquery.Selection) {
+		listSeen := make(map[string]bool)
 		// Substack: individual footnote divs with no parent list
 		if goquery.NodeName(list) == "div" {
 			if _, ok := list.Attr("data-component-name"); ok {
-				p.collectSubstackFootnote(list, result, processedIDs, &count)
+				p.collectSubstackFootnote(list, result, listSeen, byID, &count)
 				return
 			}
 		}
-		p.collectListFootnotes(list, result, processedIDs, &count)
+		p.collectListFootnotes(list, result, listSeen, byID, &count)
 	})
 
 	return result
+}
+
+func isSameFootnoteDefinition(a, b *goquery.Selection) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if a.Get(0) != nil && a.Get(0) == b.Get(0) {
+		return true
+	}
+	return strings.TrimSpace(a.Text()) == strings.TrimSpace(b.Text())
+}
+
+func recordFootnoteEntry(
+	id string,
+	content *goquery.Selection,
+	result map[int]*footnoteEntry,
+	listSeen map[string]bool,
+	byID map[string][]*footnoteEntry,
+	count *int,
+) {
+	if id == "" || listSeen[id] {
+		return
+	}
+	for _, existing := range byID[id] {
+		if isSameFootnoteDefinition(existing.content, content) {
+			listSeen[id] = true
+			return
+		}
+	}
+	entry := &footnoteEntry{content: content, originalID: id}
+	result[*count] = entry
+	listSeen[id] = true
+	byID[id] = append(byID[id], entry)
+	*count++
 }
 
 // collectSubstackFootnote handles Substack-format footnote divs.
 func (p *FootnoteProcessor) collectSubstackFootnote(
 	list *goquery.Selection,
 	result map[int]*footnoteEntry,
-	seen map[string]bool,
+	listSeen map[string]bool,
+	byID map[string][]*footnoteEntry,
 	count *int,
 ) {
 	anchor := list.Find("a.footnote-number").First()
@@ -52,32 +88,23 @@ func (p *FootnoteProcessor) collectSubstackFootnote(
 	}
 	id, _ := anchor.Attr("id")
 	id = strings.ToLower(strings.TrimPrefix(id, "footnote-"))
-	if id == "" || seen[id] {
-		return
-	}
-	result[*count] = &footnoteEntry{content: content, originalID: id}
-	seen[id] = true
-	*count++
+	recordFootnoteEntry(id, content, result, listSeen, byID, count)
 }
 
 // collectListFootnotes handles standard OL/UL footnote lists.
 func (p *FootnoteProcessor) collectListFootnotes(
 	list *goquery.Selection,
 	result map[int]*footnoteEntry,
-	seen map[string]bool,
+	listSeen map[string]bool,
+	byID map[string][]*footnoteEntry,
 	count *int,
 ) {
 	list.Find(`li, div[role="listitem"]`).Each(func(_ int, li *goquery.Selection) {
 		id, content := p.extractListItemIDAndContent(li)
-		if id == "" || seen[id] {
-			return
-		}
 		if content == nil {
 			content = li
 		}
-		result[*count] = &footnoteEntry{content: content, originalID: id}
-		seen[id] = true
-		*count++
+		recordFootnoteEntry(id, content, result, listSeen, byID, count)
 	})
 }
 

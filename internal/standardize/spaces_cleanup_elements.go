@@ -98,12 +98,14 @@ func ensureInlineSpacing(node *html.Node) {
 
 		// Only add space between elements or between element and text
 		if current.Type == html.ElementNode || next.Type == html.ElementNode {
-			// Do not insert spaces before superscripts/subscripts (e.g. footnote refs <a>foo</a><sup>1</sup>)
-			if next.Type == html.ElementNode {
-				nextTag := strings.ToLower(next.Data)
-				if nextTag == "sup" || nextTag == "sub" {
-					continue
-				}
+			// Do not insert spaces before tight inline elements (sub, sup, code),
+			// including footnote refs (e.g. <a>foo</a><sup id="fnref:1">1</sup>).
+			if isTightInlineElement(next) {
+				continue
+			}
+			// Do not insert spaces after tight inline elements, except after footnote ref sups.
+			if isTightInlineElement(current) && !isFootnoteRefSup(current) {
+				continue
 			}
 
 			// Extract full text content so punctuation/whitespace checks work on ElementNodes too.
@@ -163,16 +165,47 @@ func endsWithSpace(s string) bool {
 	return unicode.IsSpace(r)
 }
 
+func isTightInlineElement(n *html.Node) bool {
+	if n == nil || n.Type != html.ElementNode {
+		return false
+	}
+	switch strings.ToLower(n.Data) {
+	case "sub", "sup", "code":
+		return true
+	default:
+		return false
+	}
+}
+
+func isFootnoteRefSup(n *html.Node) bool {
+	if n == nil || n.Type != html.ElementNode || strings.ToLower(n.Data) != "sup" {
+		return false
+	}
+	for _, a := range n.Attr {
+		if strings.EqualFold(a.Key, "id") && strings.HasPrefix(a.Val, "fnref:") {
+			return true
+		}
+	}
+	return false
+}
+
 // removeEmptyLines runs the two whitespace-normalization passes over element.
-func removeEmptyLines(element *goquery.Selection, _ *goquery.Document, debug bool) {
+func removeEmptyLines(element *goquery.Selection, doc *goquery.Document, debug bool) {
+	removeEmptyLinesWithLang(element, doc, debug, "")
+}
+
+// removeEmptyLinesWithLang runs the two whitespace-normalization passes over element,
+// honoring language-specific punctuation spacing rules (e.g. French).
+func removeEmptyLinesWithLang(element *goquery.Selection, _ *goquery.Document, debug bool, lang string) {
 	removedCount := 0
 	startTime := time.Now()
 	blockElements := constants.GetBlockElements()
+	isFrench := frenchLangRe.MatchString(strings.TrimSpace(lang))
 
 	// Run both passes
 	element.Each(func(_ int, sel *goquery.Selection) {
 		if sel.Length() > 0 {
-			removeEmptyTextNodes(sel.Get(0), &removedCount)
+			removeEmptyTextNodes(sel.Get(0), &removedCount, isFrench)
 		}
 	})
 

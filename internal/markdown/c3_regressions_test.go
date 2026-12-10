@@ -290,5 +290,5 @@ func TestRemoveEmptyLinks_LineLeadingTripleBacktickInlineCode(t *testing.T) {
 
 	input := "```code``` [](gone)\n[](also-gone)"
 	want := "```code``` \n"
-	assert.Equal(t, want, removeEmptyLinks(input))
+	assert.Equal(t, want, removeEmptyLinksForTest(input))
 }

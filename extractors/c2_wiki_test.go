@@ -41,6 +41,8 @@ func TestC2WikiExtractor_CanExtract(t *testing.T) {
 		{"wiki/ path URL", "https://c2.com/wiki/WelcomeVisitors", true},
 		{"non-wiki c2 URL", "https://c2.com/about", false},
 		{"unrelated domain", "https://example.com/cgi/wiki?Foo", false},
+		{"embedded c2.com in path", "https://blog.example.com/notes/c2.com/wiki/history", false},
+		{"deceptive suffix notc2.com", "https://notc2.com/cgi/wiki?Foo", false},
 	}
 
 	for _, tc := range tests {

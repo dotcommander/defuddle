@@ -24,13 +24,13 @@ func autoRenderAndParse(ctx context.Context, opts *ParseOptions, defuddleOpts *d
 		return nil, err
 	}
 
-	return parseAutoDocument(ctx, opts, defuddleOpts, document, func(ctx context.Context, o *ParseOptions) (string, error) {
+	return parseAutoDocument(ctx, opts, defuddleOpts, document, func(ctx context.Context, o *ParseOptions) (fetchedDocument, error) {
 		return renderToHTML(ctx, effectiveAutoRenderOpts(o), defuddleOpts.Headers)
 	})
 }
 
 // parseAutoDocument keeps render failure fallback separate from caller cancellation.
-func parseAutoDocument(ctx context.Context, opts *ParseOptions, defuddleOpts *defuddle.Options, document fetchedDocument, renderHTML func(context.Context, *ParseOptions) (string, error)) (*defuddle.Result, error) {
+func parseAutoDocument(ctx context.Context, opts *ParseOptions, defuddleOpts *defuddle.Options, document fetchedDocument, renderHTML func(context.Context, *ParseOptions) (fetchedDocument, error)) (*defuddle.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -44,8 +44,12 @@ func parseAutoDocument(ctx context.Context, opts *ParseOptions, defuddleOpts *de
 			}
 			fmt.Fprintf(os.Stderr, "defuddle: auto-render skipped (%v); parsing fetched HTML\n", rerr)
 		} else {
-			html = rendered
-			parseOptions.URL = defuddleOpts.URL
+			html = rendered.HTML
+			if rendered.URL != "" {
+				parseOptions.URL = rendered.URL
+			} else {
+				parseOptions.URL = defuddleOpts.URL
+			}
 		}
 	}
 	if err := ctx.Err(); err != nil {

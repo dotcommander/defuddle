@@ -67,8 +67,7 @@ func exitCodeFor(err error) int {
 		errors.Is(err, defuddle.ErrTooLarge):
 		return exitValidation
 	default:
-		var networkError net.Error
-		if errors.As(err, &networkError) {
+		if _, ok := errors.AsType[net.Error](err); ok {
 			return exitUpstream
 		}
 		return exitError

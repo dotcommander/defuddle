@@ -304,7 +304,7 @@ func TestCorePublicProcessorOptions(t *testing.T) {
 	t.Parallel()
 	source := `<html><head><title>Processor settings</title></head><body><article><pre data-lang="go">x</pre><h2>Section<button>Copy</button></h2><img src="https://example.com/a.png" width="75" height="75"><span class="MathJax" data-latex="x">x</span><div role="paragraph">role text</div><p>text<a class="footnote-ref" href="#fn-note">seven</a></p><div id="fn-note">definition</div><p>` + strings.Repeat("article word ", 110) + `</p></article><aside><pre>outside code</pre><div role="paragraph">outside role</div><div id="outside-note">outside definition</div></aside></body></html>`
 	base := Options{ContentSelector: "article", ProcessCode: true, ProcessImages: true, ProcessHeadings: true, ProcessMath: true, ProcessFootnotes: true, ProcessRoles: true,
-		RemoveExactSelectors: PtrBool(false), RemovePartialSelectors: PtrBool(false), RemoveLowScoring: PtrBool(false), RemoveContentPatterns: PtrBool(false)}
+		RemoveExactSelectors: new(false), RemovePartialSelectors: new(false), RemoveLowScoring: new(false), RemoveContentPatterns: new(false)}
 	parse := func(options Options) *goquery.Document {
 		t.Helper()
 		parser, err := NewDefuddle(source, &options)
@@ -364,7 +364,7 @@ func TestCorePublicProtectedScopes(t *testing.T) {
 			t.Fatalf("explicitly selected content removed: %s", kept)
 		}
 	}
-	result, err = ParseFromString(context.Background(), source, &Options{ContentSelector: "article", RemoveHiddenElements: PtrBool(false), RemovePartialSelectors: PtrBool(false), RemoveLowScoring: PtrBool(false), RemoveContentPatterns: PtrBool(false)})
+	result, err = ParseFromString(context.Background(), source, &Options{ContentSelector: "article", RemoveHiddenElements: new(false), RemovePartialSelectors: new(false), RemoveLowScoring: new(false), RemoveContentPatterns: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

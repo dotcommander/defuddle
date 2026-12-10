@@ -147,6 +147,16 @@ func TestSubstackExtractor_RegistryRouting_RootSubstackDomain(t *testing.T) {
 	assert.Equal(t, "SubstackExtractor", ext.Name())
 }
 
+func TestSubstackExtractor_RegistryRouting_NegativeEmbeddedSubstackPath(t *testing.T) {
+	t.Parallel()
+	r := NewRegistry()
+	r.initializeBuiltins()
+	doc := newTestDoc(t, substackDOMFallbackHTML)
+
+	ext := r.FindExtractor(doc, "https://blog.example.com/migrating-from-.substack.com", nil)
+	assert.Nil(t, ext)
+}
+
 // Extract — content from .available-content .body.markup.
 
 func TestSubstackExtractor_Extract_AvailableContentMarkup(t *testing.T) {
@@ -420,4 +430,46 @@ func TestSubstackExtractor_PreloadsJSON_MalformedIgnored(t *testing.T) {
 	// Malformed JSON is ignored; DOM fallbacks kick in.
 	assert.Equal(t, "DOM Title", result.Variables["title"])
 	assert.Contains(t, result.ContentHTML, "DOM content.")
+}
+
+func TestSubstackExtractor_PreloadsJSONScript_TopLevelPost(t *testing.T) {
+	t.Parallel()
+	html := `<html>
+<head><title>Fallback Title</title></head>
+<body>
+  <script id="preloads-json" type="application/json">{"post":{"title":"Script JSON Title","subtitle":"Script JSON subtitle.","post_date":"2026-02-01T10:00:00Z","body_html":"<p>Body from preloads-json script.</p>","publishedBylines":[{"name":"Script Author"}]}}</script>
+</body>
+</html>`
+	doc := newTestDoc(t, html)
+	ext := NewSubstackExtractor(doc, "https://test.substack.com/p/script-json", nil)
+	assert.True(t, ext.CanExtract())
+
+	result := ext.Extract()
+	require.NotNil(t, result)
+	assert.Equal(t, "Script JSON Title", result.Variables["title"])
+	assert.Equal(t, "Script Author", result.Variables["author"])
+	assert.Equal(t, "2026-02-01T10:00:00Z", result.Variables["published"])
+	assert.Equal(t, "Script JSON subtitle.", result.Variables["description"])
+	assert.Contains(t, result.ContentHTML, "Body from preloads-json script.")
+}
+
+func TestSubstackExtractor_PreloadsJSONScript_FeedDataInitialPost(t *testing.T) {
+	t.Parallel()
+	html := `<html>
+<head><title>Fallback Title</title></head>
+<body>
+  <script id="preloads-json" type="application/json">{"feedData":{"initialPost":{"post":{"title":"FeedData Post Title","subtitle":"FeedData subtitle.","post_date":"2026-03-01T12:00:00Z","body_html":"<p>Body from feedData.initialPost.post.</p>","publishedBylines":[{"author_name":"FeedData Author"}]}}}}</script>
+</body>
+</html>`
+	doc := newTestDoc(t, html)
+	ext := NewSubstackExtractor(doc, "https://test.substack.com/p/feed-data", nil)
+	assert.True(t, ext.CanExtract())
+
+	result := ext.Extract()
+	require.NotNil(t, result)
+	assert.Equal(t, "FeedData Post Title", result.Variables["title"])
+	assert.Equal(t, "FeedData Author", result.Variables["author"])
+	assert.Equal(t, "2026-03-01T12:00:00Z", result.Variables["published"])
+	assert.Equal(t, "FeedData subtitle.", result.Variables["description"])
+	assert.Contains(t, result.ContentHTML, "Body from feedData.initialPost.post.")
 }

@@ -226,6 +226,14 @@ func (t *TwitterExtractor) formatTweetText(text string) string {
 //
 // quotedTweetContent returns the rendered content of tweet's quoted tweet, or "".
 func (t *TwitterExtractor) quotedTweetContent(tweet *goquery.Selection) string {
+	if frames := ownElements(tweet, `[data-slot="embedded-tweet-frame"]`); len(frames) > 0 {
+		frame := frames[0]
+		if inner := frame.Find("article").First(); inner.Length() > 0 {
+			return t.extractTweet(inner)
+		}
+		return t.extractTweet(frame)
+	}
+
 	quotedTweet := tweet.Find(`[aria-labelledby*="id__"]`).First()
 	if quotedTweet.Length() == 0 {
 		return ""

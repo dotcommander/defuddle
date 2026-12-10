@@ -328,6 +328,12 @@ func TestConvertHTML_StyleRemoved(t *testing.T) {
 	assert.Contains(t, md, "Content")
 }
 
+func removeEmptyLinksForTest(md string) string {
+	masked, fences := extractCodeFences(md)
+	masked = removeEmptyLinksOutsideFences(masked)
+	return restoreCodeFences(masked, fences)
+}
+
 func TestRemoveEmptyLinks_BalancedDestinationsAndLiteralCode(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, input, want string }{
@@ -349,7 +355,7 @@ func TestRemoveEmptyLinks_BalancedDestinationsAndLiteralCode(t *testing.T) {
 		{"tilde fenced", "   ~~~~md\n[](a(b))\n   ~~~~\n[](gone)", "   ~~~~md\n[](a(b))\n   ~~~~\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, removeEmptyLinks(tc.input))
+			assert.Equal(t, tc.want, removeEmptyLinksForTest(tc.input))
 		})
 	}
 }

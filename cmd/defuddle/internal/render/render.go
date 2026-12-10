@@ -61,13 +61,19 @@ type Config struct {
 	MaxHTMLBytes int
 }
 
+// Document holds the rendered HTML and final frame URL from RenderHTML.
+type Document struct {
+	HTML string
+	URL  string
+}
+
 // RenderHTML navigates Chrome to url under the caller's ctx (which MUST carry
 // the nav/render deadline), waits per cfg.Wait, and returns
-// document.documentElement.outerHTML. The caller's ctx bounds the whole
-// operation; RenderHTML adds no deadline of its own.
-func RenderHTML(ctx context.Context, url string, cfg Config) (string, error) {
+// document.documentElement.outerHTML along with the final frame URL. The
+// caller's ctx bounds the whole operation; RenderHTML adds no deadline of its own.
+func RenderHTML(ctx context.Context, url string, cfg Config) (Document, error) {
 	if err := ctx.Err(); err != nil {
-		return "", renderContextError(url, err)
+		return Document{}, renderContextError(url, err)
 	}
 	allocOpts := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
 	if cfg.ChromePath != "" {
@@ -132,30 +138,36 @@ func RenderHTML(ctx context.Context, url string, cfg Config) (string, error) {
 		tasks = append(tasks, chromedp.WaitVisible(chromedp.CSS(cfg.WaitForSelector)))
 	}
 	err := chromedp.Do(renderCtx, tasks...)
-	var html string
+	var snapshot htmlSnapshot
 	if err == nil {
-		var snapshot htmlSnapshot
 		snapshot, err = chromedp.Run(renderCtx, isolatedSnapshot(cfg.MaxHTMLBytes))
 		if err == nil && snapshot.TooLarge {
-			return "", fmt.Errorf("rendered HTML exceeds %d bytes: %w", cfg.MaxHTMLBytes, defuddle.ErrTooLarge)
+			return Document{}, fmt.Errorf("rendered HTML exceeds %d bytes: %w", cfg.MaxHTMLBytes, defuddle.ErrTooLarge)
 		}
-		html = snapshot.HTML
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", renderContextError(url, ctx.Err())
+			return Document{}, renderContextError(url, ctx.Err())
 		}
 		if cause := context.Cause(renderCtx); cause != nil {
 			err = cause
 		}
 		// chromedp surfaces a missing/unstartable browser as an exec error.
 		if isChromeStartFailure(err) {
-			return "", fmt.Errorf("%w: %w", ErrChromeNotFound, err)
+			return Document{}, fmt.Errorf("%w: %w", ErrChromeNotFound, err)
 		}
-		return "", fmt.Errorf("render %s: %w", url, err)
+		return Document{}, fmt.Errorf("render %s: %w", url, err)
 	}
 
-	return cappedHTML(html, cfg.MaxHTMLBytes)
+	capped, err := cappedHTML(snapshot.HTML, cfg.MaxHTMLBytes)
+	if err != nil {
+		return Document{}, err
+	}
+	finalURL := snapshot.URL
+	if finalURL == "" {
+		finalURL = url
+	}
+	return Document{HTML: capped, URL: finalURL}, nil
 }
 
 // isChromeStartFailure reports whether err indicates Chrome could not be

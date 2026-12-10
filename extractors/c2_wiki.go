@@ -1,14 +1,12 @@
 package extractors
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 )
-
-// c2WikiURLRe matches c2.com CGI wiki URLs (both old ?PageName and path-based).
-var c2WikiURLRe = regexp.MustCompile(`(?i)c2\.com/(cgi/wiki|wiki/)`)
 
 // c2WikiPageRe extracts the CamelCase page name from the URL query string.
 var c2WikiPageRe = regexp.MustCompile(`[?&]([A-Za-z]\w*)`)
@@ -79,7 +77,19 @@ func (e *C2WikiExtractor) Extract() *ExtractorResult {
 // resolvePageTitle parses the CamelCase page name from a C2 wiki URL.
 // Returns the page name, or empty string if the URL doesn't match.
 func (e *C2WikiExtractor) resolvePageTitle(rawURL string) string {
-	if !c2WikiURLRe.MatchString(rawURL) {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+		return ""
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host != "c2.com" && !strings.HasSuffix(host, ".c2.com") {
+		return ""
+	}
+	path := strings.ToLower(parsed.Path)
+	if path != "/cgi/wiki" && !strings.HasPrefix(path, "/cgi/wiki/") && !strings.HasPrefix(path, "/wiki/") {
 		return ""
 	}
 	if m := c2WikiPageRe.FindStringSubmatch(rawURL); m != nil {

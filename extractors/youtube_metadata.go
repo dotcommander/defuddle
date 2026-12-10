@@ -131,9 +131,27 @@ func (y *YouTubeExtractor) getChannelNameFromPlayerResponse() string {
 
 // playerResponse returns the inline player data when YouTube supplied it with
 // the watch page. It is intentionally only a fallback: schema.org and DOM
-// values retain their existing precedence.
+// values retain their existing precedence. Stale player responses whose
+// videoDetails.videoId mismatches the current URL's video ID are ignored.
 func (y *YouTubeExtractor) playerResponse() map[string]any {
-	return y.parseInlineJSON("ytInitialPlayerResponse")
+	currentID := y.getVideoID()
+	var result map[string]any
+	y.document.Find("script").EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		parsed := parseGlobalJSON(s.Text(), "ytInitialPlayerResponse")
+		if parsed == nil {
+			return true
+		}
+		if currentID != "" {
+			if vd, ok := parsed["videoDetails"].(map[string]any); ok {
+				if vid, _ := vd["videoId"].(string); vid != "" && vid != currentID {
+					return true
+				}
+			}
+		}
+		result = parsed
+		return false
+	})
+	return result
 }
 
 func (y *YouTubeExtractor) playerResponseVideoDetails() map[string]any {
@@ -185,22 +203,6 @@ func (y *YouTubeExtractor) playerResponsePublished() string {
 		}
 	}
 	return ""
-}
-
-// parseInlineJSON finds a global JS variable assignment and extracts the JSON object.
-// Matches TS parseInlineJson: scans script tags for `globalName`, then brace-balances
-// to extract the JSON block.
-func (y *YouTubeExtractor) parseInlineJSON(globalName string) map[string]any {
-	var result map[string]any
-	y.document.Find("script").Each(func(_ int, s *goquery.Selection) {
-		if result != nil {
-			return
-		}
-		if parsed := parseGlobalJSON(s.Text(), globalName); parsed != nil {
-			result = parsed
-		}
-	})
-	return result
 }
 
 // parseGlobalJSON finds globalName in text and returns the first balanced

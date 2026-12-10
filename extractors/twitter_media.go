@@ -75,8 +75,12 @@ func (t *TwitterExtractor) extractImages(tweet *goquery.Selection) []string {
 		}
 	}
 
+	tweetNode := tweet.Get(0)
 	for _, selector := range imageSelectors {
 		tweet.Find(selector).Each(func(_ int, img *goquery.Selection) {
+			if hasAncestorAttr(tweetNode, img.Get(0), "data-slot", "embedded-tweet-frame") {
+				return
+			}
 			// Skip if the image is inside a quoted tweet
 			if quotedTweetContainer != nil && quotedTweetContainer.Length() > 0 {
 				// Check if img is contained within quotedTweetContainer
@@ -159,20 +163,19 @@ func (t *TwitterExtractor) getTweetAuthor() string {
 	}
 
 	nameElement := t.mainTweet.Find(`[data-testid="User-Name"]`).First()
-	if nameElement.Length() == 0 {
+	if nameElement.Length() > 0 {
+		links := nameElement.Find("a")
+		if links.Length() >= 2 {
+			handle := strings.TrimSpace(links.Eq(1).Text())
+			if !strings.HasPrefix(handle, "@") {
+				handle = "@" + handle
+			}
+			return handle
+		}
 		return ""
 	}
 
-	links := nameElement.Find("a")
-	if links.Length() >= 2 {
-		handle := strings.TrimSpace(links.Eq(1).Text())
-		if !strings.HasPrefix(handle, "@") {
-			handle = "@" + handle
-		}
-		return handle
-	}
-
-	return ""
+	return t.extractUserInfo(t.mainTweet).Handle
 }
 
 // createDescription creates a description from the main tweet
@@ -197,7 +200,7 @@ func (t *TwitterExtractor) createDescription(tweet *goquery.Selection) string {
 		return ""
 	}
 
-	tweetText := tweet.Find(`[data-testid="tweetText"]`).First()
+	tweetText := findTweetTextElement(tweet)
 	if tweetText.Length() == 0 {
 		return ""
 	}

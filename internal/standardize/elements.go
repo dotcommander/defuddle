@@ -58,9 +58,9 @@ var elementStandardizationRules = []StandardizationRule{
 			// Extract callout type from class (e.g., "callout-tip" → "tip")
 			calloutType := "note"
 			if class, exists := el.Attr("class"); exists {
-				for _, c := range strings.Fields(class) {
-					if strings.HasPrefix(c, "callout-") {
-						calloutType = strings.TrimPrefix(c, "callout-")
+				for c := range strings.FieldsSeq(class) {
+					if after, ok := strings.CutPrefix(c, "callout-"); ok {
+						calloutType = after
 						break
 					}
 				}

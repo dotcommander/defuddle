@@ -30,7 +30,6 @@ func BenchmarkParse(b *testing.B) {
 	}
 
 	ctx := context.Background()
-	b.ResetTimer()
 
 	for b.Loop() {
 		_, err := defuddle.Parse(ctx)
@@ -58,7 +57,6 @@ func BenchmarkParseFromString(b *testing.B) {
 	</html>`
 
 	ctx := context.Background()
-	b.ResetTimer()
 
 	for b.Loop() {
 		_, err := ParseFromString(ctx, html, nil)
@@ -88,7 +86,6 @@ func BenchmarkParseWithMarkdown(b *testing.B) {
 	}
 
 	ctx := context.Background()
-	b.ResetTimer()
 
 	for b.Loop() {
 		_, err := ParseFromString(ctx, html, options)
@@ -110,8 +107,6 @@ func BenchmarkNewDefuddle(b *testing.B) {
 		</body>
 	</html>`
 
-	b.ResetTimer()
-
 	for b.Loop() {
 		_, err := NewDefuddle(html, nil)
 		if err != nil {
@@ -131,8 +126,6 @@ func BenchmarkCountWords(b *testing.B) {
 
 	content := "<p>This is a test paragraph with multiple words to count. " +
 		"It has several sentences and should provide a good benchmark for word counting.</p>"
-
-	b.ResetTimer()
 
 	for b.Loop() {
 		_ = defuddle.countWords(content)
@@ -163,8 +156,6 @@ func BenchmarkExtractSchemaOrgData(b *testing.B) {
 		b.Fatalf("Failed to create Defuddle instance: %v", err)
 	}
 
-	b.ResetTimer()
-
 	for b.Loop() {
 		_ = defuddle.extractSchemaOrgData()
 	}
@@ -190,7 +181,6 @@ func BenchmarkRealWorld_Blog(b *testing.B) {
 	html := loadFixture(b, "general--stephango.com-buy-wisely.html")
 	ctx := context.Background()
 	b.SetBytes(int64(len(html)))
-	b.ResetTimer()
 	b.ReportAllocs()
 
 	for b.Loop() {
@@ -207,7 +197,6 @@ func BenchmarkRealWorld_BlogMarkdown(b *testing.B) {
 	ctx := context.Background()
 	opts := &Options{Markdown: true}
 	b.SetBytes(int64(len(html)))
-	b.ResetTimer()
 	b.ReportAllocs()
 
 	for b.Loop() {
@@ -223,7 +212,6 @@ func BenchmarkRealWorld_GitHubIssue(b *testing.B) {
 	html := loadFixture(b, "general--github.com-issue-56.html")
 	ctx := context.Background()
 	b.SetBytes(int64(len(html)))
-	b.ResetTimer()
 	b.ReportAllocs()
 
 	for b.Loop() {
@@ -239,7 +227,6 @@ func BenchmarkRealWorld_LargeArticle(b *testing.B) {
 	html := loadFixture(b, "general--x.com-article-2026-02-13.html")
 	ctx := context.Background()
 	b.SetBytes(int64(len(html)))
-	b.ResetTimer()
 	b.ReportAllocs()
 
 	for b.Loop() {
@@ -255,7 +242,6 @@ func BenchmarkRealWorld_TechBlog(b *testing.B) {
 	html := loadFixture(b, "codeblocks--rockthejvm.com-articles-kotlin-101-type-classes.html")
 	ctx := context.Background()
 	b.SetBytes(int64(len(html)))
-	b.ResetTimer()
 	b.ReportAllocs()
 
 	for b.Loop() {
@@ -271,7 +257,6 @@ func BenchmarkRealWorld_LessWrong(b *testing.B) {
 	html := loadFixture(b, "general--lesswrong.com-s-N7nDePaNabJdnbXeE-p-vJFdjigzmcXMhNTsx.html")
 	ctx := context.Background()
 	b.SetBytes(int64(len(html)))
-	b.ResetTimer()
 	b.ReportAllocs()
 
 	for b.Loop() {
@@ -299,8 +284,6 @@ func BenchmarkCollectMetaTags(b *testing.B) {
 	if err != nil {
 		b.Fatalf("Failed to create Defuddle instance: %v", err)
 	}
-
-	b.ResetTimer()
 
 	for b.Loop() {
 		_ = defuddle.collectMetaTags()

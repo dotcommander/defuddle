@@ -117,16 +117,6 @@ func compileCombined(selectors []string) cascadia.Selector {
 	return cascadia.MustCompile(strings.Join(selectors, ","))
 }
 
-// GetEntryPointElements returns the entry point elements slice
-func GetEntryPointElements() []string {
-	return EntryPointElements
-}
-
-// GetMobileWidth returns the mobile width threshold
-func GetMobileWidth() int {
-	return MobileWidth
-}
-
 // GetBlockElements returns the block elements slice
 func GetBlockElements() []string {
 	return BlockElements
@@ -140,14 +130,4 @@ func IsPreserveElement(tagName string) bool {
 // IsInlineElement checks if an element is inline
 func IsInlineElement(tagName string) bool {
 	return InlineElements[tagName]
-}
-
-// GetFootnoteInlineReferences returns the footnote inline reference selectors
-func GetFootnoteInlineReferences() []string {
-	return FootnoteInlineReferences
-}
-
-// GetFootnoteListSelectors returns the footnote list selectors
-func GetFootnoteListSelectors() []string {
-	return FootnoteListSelectors
 }

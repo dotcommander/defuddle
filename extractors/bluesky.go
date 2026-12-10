@@ -51,8 +51,8 @@ func (e *BlueskyExtractor) Extract() *ExtractorResult {
 	// a different author (and everything after) becomes replies.
 	var threadItems, replyItems []*goquery.Selection
 	threadEnded := false
-	for _, item := range e.postItems {
-		if !threadEnded && e.getHandle(item) == mainHandle {
+	for i, item := range e.postItems {
+		if i == 0 || (!threadEnded && mainHandle != "" && e.getHandle(item) == mainHandle) {
 			threadItems = append(threadItems, item)
 		} else {
 			threadEnded = true

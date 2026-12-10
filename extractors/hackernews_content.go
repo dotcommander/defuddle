@@ -89,7 +89,7 @@ func (h *HackerNewsExtractor) getPostContent() string {
 // commentPageContent renders the main comment as the post content for a
 // HackerNews comment page.
 func (h *HackerNewsExtractor) commentPageContent() string {
-	author := h.mainComment.Find(".hnuser").Text()
+	author := h.mainComment.Find(`a[href^="user?id"], .hnuser`).First().Text()
 	if author == "" {
 		author = "[deleted]"
 	}

@@ -180,7 +180,7 @@ func isInsideTable(n *html.Node) bool {
 }
 
 func hasExactClass(classAttr, className string) bool {
-	for _, token := range strings.Fields(classAttr) {
+	for token := range strings.FieldsSeq(classAttr) {
 		if token == className {
 			return true
 		}

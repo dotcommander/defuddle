@@ -602,3 +602,33 @@ func TestYouTubeExtractor_ExtractedContent_Fields(t *testing.T) {
 	assert.Equal(t, "ecTest1", result.ExtractedContent["videoId"])
 	assert.Equal(t, "Channel", result.ExtractedContent["author"])
 }
+
+func TestYouTubeExtractor_PlayerResponse_IgnoresStaleVideoID(t *testing.T) {
+	t.Parallel()
+
+	staleScript := `var ytInitialPlayerResponse = {"videoDetails":{"videoId":"stale999","title":"Stale Title","author":"Stale Channel","shortDescription":"Stale description"}};`
+	currentScript := `var ytInitialPlayerResponse = {"videoDetails":{"videoId":"cur123","title":"Current Title","author":"Current Channel","shortDescription":"Current description"}};`
+
+	t.Run("skips stale script and uses matching script", func(t *testing.T) {
+		t.Parallel()
+		html := fmt.Sprintf(`<html><head><script>%s</script><script>%s</script></head><body></body></html>`, staleScript, currentScript)
+		doc := newTestDoc(t, html)
+		ext := NewYouTubeExtractor(doc, "https://www.youtube.com/watch?v=cur123", nil)
+		result := ext.Extract()
+
+		require.NotNil(t, result)
+		assert.Equal(t, "Current Title", result.Variables["title"])
+		assert.Equal(t, "Current Channel", result.Variables["author"])
+		assert.Equal(t, "Current description", result.Variables["description"])
+	})
+
+	t.Run("returns nil when only stale script exists", func(t *testing.T) {
+		t.Parallel()
+		html := fmt.Sprintf(`<html><head><script>%s</script></head><body></body></html>`, staleScript)
+		doc := newTestDoc(t, html)
+		ext := NewYouTubeExtractor(doc, "https://www.youtube.com/watch?v=cur123", nil)
+
+		assert.Nil(t, ext.playerResponse())
+		assert.Empty(t, ext.getChannelNameFromPlayerResponse())
+	})
+}

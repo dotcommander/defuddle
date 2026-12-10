@@ -9,15 +9,15 @@ import (
 func TestAuthorDublinCoreFormsAndCitationPrecedence(t *testing.T) {
 	doc := parseDoc(t, `<html><body><span class="author">DOM Fallback</span></body></html>`)
 	dc := []MetaTag{
-		{Name: ptr("dc.creator"), Content: ptr("Smith, Jane")},
-		{Name: ptr("dc.creator"), Content: ptr("Jones, Alex")},
-		{Property: ptr("dc.creator"), Content: ptr("Smith, Jane")},
-		{Property: ptr("dc.creator"), Content: ptr("Taylor, Morgan")},
+		{Name: new("dc.creator"), Content: new("Smith, Jane")},
+		{Name: new("dc.creator"), Content: new("Jones, Alex")},
+		{Property: new("dc.creator"), Content: new("Smith, Jane")},
+		{Property: new("dc.creator"), Content: new("Taylor, Morgan")},
 	}
 	assert.Equal(t, "Jane Smith, Alex Jones, Morgan Taylor", getAuthor(doc, nil, dc))
 	assert.Equal(t, "Jane Smith, Morgan Taylor", getAuthor(doc, nil, dc[2:]))
 	assert.Equal(t, "Jane Smith, Alex Jones", getAuthor(doc, nil, dc[:2]))
-	citation := append([]MetaTag{{Name: ptr("citation_author"), Content: ptr("Researcher, Primary")}}, dc...)
+	citation := append([]MetaTag{{Name: new("citation_author"), Content: new("Researcher, Primary")}}, dc...)
 	assert.Equal(t, "Primary Researcher", getAuthor(doc, nil, citation))
 }
 
@@ -55,7 +55,7 @@ func TestAuthorDOMHeuristicsAreBounded(t *testing.T) {
 	}
 	doc := parseDoc(t, `<html><body><a href="/author/dom">DOM Author</a></body></html>`)
 	assert.Equal(t, "Schema Author", getAuthor(doc, map[string]any{"author": map[string]any{"name": "Schema Author"}}, nil))
-	assert.Equal(t, "Meta Author", getAuthor(doc, map[string]any{"author": map[string]any{"name": "Schema Author"}}, []MetaTag{{Name: ptr("author"), Content: ptr("Meta Author")}}))
+	assert.Equal(t, "Meta Author", getAuthor(doc, map[string]any{"author": map[string]any{"name": "Schema Author"}}, []MetaTag{{Name: new("author"), Content: new("Meta Author")}}))
 }
 
 func TestSchemaRecursiveFallbackIsLexicalAndPreservesArrays(t *testing.T) {

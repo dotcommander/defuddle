@@ -157,7 +157,7 @@ func linkedinAbsURL(link *goquery.Selection) string {
 	if href == "" {
 		return ""
 	}
-	path := strings.SplitN(href, "?", 2)[0]
+	path, _, _ := strings.Cut(href, "?")
 	if strings.HasPrefix(path, "http") {
 		return path
 	}

@@ -28,6 +28,7 @@ linters:
     - noctx
     - nolintlint
     - promlinter
+    - modernize
 
   settings:
     exhaustive:

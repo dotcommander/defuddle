@@ -22,12 +22,10 @@ func renderCallout(ctx converter.Context, w converter.Writer, n *html.Node) conv
 
 	// Extract alert type from class (e.g. markdown-alert-note → NOTE)
 	alertType := "NOTE"
-	for _, token := range strings.Fields(class) {
-		if strings.HasPrefix(token, "markdown-alert-") && token != "markdown-alert-title" {
-			if suffix := strings.TrimPrefix(token, "markdown-alert-"); suffix != "" {
-				alertType = strings.ToUpper(suffix)
-				break
-			}
+	for token := range strings.FieldsSeq(class) {
+		if suffix, ok := strings.CutPrefix(token, "markdown-alert-"); ok && suffix != "" && suffix != "title" {
+			alertType = strings.ToUpper(suffix)
+			break
 		}
 	}
 
@@ -70,7 +68,7 @@ func renderCalloutBlockquote(ctx converter.Context, w converter.Writer, n *html.
 		return converter.RenderTryNext
 	}
 	calloutType := getAttr(n, "data-callout")
-	if calloutType == "" {
+	if !isValidCalloutType(calloutType) {
 		return converter.RenderTryNext
 	}
 
@@ -87,6 +85,18 @@ func renderCalloutBlockquote(ctx converter.Context, w converter.Writer, n *html.
 	}
 	w.WriteString("\n")
 	return converter.RenderSuccess
+}
+
+func isValidCalloutType(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 func renderImage(_ converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
@@ -162,12 +172,12 @@ func hasAttr(n *html.Node, key string) bool {
 // extractLangFromClass extracts a language identifier from CSS class tokens
 // matching "language-*" or "lang-*" patterns.
 func extractLangFromClass(class string) string {
-	for _, token := range strings.Fields(class) {
-		if strings.HasPrefix(token, "language-") {
-			return strings.TrimPrefix(token, "language-")
+	for token := range strings.FieldsSeq(class) {
+		if lang, ok := strings.CutPrefix(token, "language-"); ok {
+			return lang
 		}
-		if strings.HasPrefix(token, "lang-") {
-			return strings.TrimPrefix(token, "lang-")
+		if lang, ok := strings.CutPrefix(token, "lang-"); ok {
+			return lang
 		}
 	}
 	return ""

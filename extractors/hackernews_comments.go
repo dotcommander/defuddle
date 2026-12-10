@@ -112,7 +112,7 @@ func (h *HackerNewsExtractor) processComments(comments []*goquery.Selection) str
 			continue
 		}
 
-		author := comment.Find(".hnuser").Text()
+		author := comment.Find(`a[href^="user?id"], .hnuser`).First().Text()
 		if author == "" {
 			author = "[deleted]"
 		}
@@ -175,7 +175,7 @@ func (h *HackerNewsExtractor) getPostID() string {
 //	}
 func (h *HackerNewsExtractor) getPostTitle() string {
 	if h.isCommentPage && h.mainComment != nil && h.mainComment.Length() > 0 {
-		author := h.mainComment.Find(".hnuser").Text()
+		author := h.mainComment.Find(`a[href^="user?id"], .hnuser`).First().Text()
 		if author == "" {
 			author = "[deleted]"
 		}
@@ -209,7 +209,7 @@ func (h *HackerNewsExtractor) getPostAuthor() string {
 		return ""
 	}
 
-	return strings.TrimSpace(h.mainPost.Find(".hnuser").Text())
+	return strings.TrimSpace(h.mainPost.Find(`a[href^="user?id"], .hnuser`).First().Text())
 }
 
 // createDescription creates a description for the post

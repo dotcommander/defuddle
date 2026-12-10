@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"bytes"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -79,16 +80,27 @@ func renderFigure(ctx converter.Context, w converter.Writer, n *html.Node) conve
 	if n.Type != html.ElementNode || n.Data != "figure" {
 		return converter.RenderTryNext
 	}
-
-	imgNode, captionNode := figureImgAndCaption(n)
-
-	if imgNode == nil {
+	if hasNestedFigure(n) {
 		return converter.RenderTryNext
 	}
 
-	alt := escapeMarkdownAlt(getAttr(imgNode, "alt"))
-	src := getBestImageSrc(imgNode)
-	title := getAttr(imgNode, "title")
+	imgs, captionNode := figureImgsAndCaption(n)
+	if len(imgs) == 0 {
+		return converter.RenderTryNext
+	}
+
+	renderedImgs := make([]string, 0, len(imgs))
+	for _, img := range imgs {
+		src := getBestImageSrc(img)
+		if src == "" {
+			continue
+		}
+		imgMD := "![" + escapeMarkdownAlt(getAttr(img, "alt")) + "](" + formatMarkdownLinkDestination(src) + formatMarkdownLinkTitle(getAttr(img, "title")) + ")"
+		if a := enclosingAnchorInFigure(img, n); a != nil {
+			imgMD = "[" + imgMD + "](" + formatMarkdownLinkDestination(getAttr(a, "href")) + formatMarkdownLinkTitle(getAttr(a, "title")) + ")"
+		}
+		renderedImgs = append(renderedImgs, imgMD)
+	}
 
 	var caption string
 	if captionNode != nil {
@@ -97,12 +109,12 @@ func renderFigure(ctx converter.Context, w converter.Writer, n *html.Node) conve
 		caption = strings.TrimSpace(capBuf.String())
 	}
 
-	if src == "" && caption == "" {
+	if len(renderedImgs) == 0 && caption == "" {
 		return converter.RenderTryNext
 	}
 
-	if src != "" {
-		w.WriteString("\n![" + alt + "](" + formatMarkdownLinkDestination(src) + formatMarkdownLinkTitle(title) + ")\n")
+	if len(renderedImgs) > 0 {
+		w.WriteString("\n" + strings.Join(renderedImgs, "\n\n") + "\n")
 	}
 	if caption != "" {
 		w.WriteString("\n" + caption + "\n")
@@ -111,20 +123,47 @@ func renderFigure(ctx converter.Context, w converter.Writer, n *html.Node) conve
 	return converter.RenderSuccess
 }
 
-// figureImgAndCaption returns the first <img> and first <figcaption> child nodes of n.
-func figureImgAndCaption(n *html.Node) (imgNode, captionNode *html.Node) {
+func hasNestedFigure(n *html.Node) bool {
+	found := false
+	walkChildren(n, func(child *html.Node) bool {
+		if found {
+			return false
+		}
+		if child.Type == html.ElementNode && child.Data == "figure" {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// figureImgsAndCaption returns all <img> descendants in document order and the
+// first <figcaption> descendant of n.
+func figureImgsAndCaption(n *html.Node) (imgs []*html.Node, captionNode *html.Node) {
 	walkChildren(n, func(child *html.Node) bool {
 		if child.Type == html.ElementNode {
-			if child.Data == "img" && imgNode == nil {
-				imgNode = child
-			}
-			if child.Data == "figcaption" && captionNode == nil {
-				captionNode = child
+			switch child.Data {
+			case "img":
+				imgs = append(imgs, child)
+			case "figcaption":
+				if captionNode == nil {
+					captionNode = child
+				}
 			}
 		}
 		return true
 	})
-	return imgNode, captionNode
+	return imgs, captionNode
+}
+
+func enclosingAnchorInFigure(img, figure *html.Node) *html.Node {
+	for p := img.Parent; p != nil && p != figure; p = p.Parent {
+		if p.Type == html.ElementNode && p.Data == "a" && getAttr(p, "href") != "" {
+			return p
+		}
+	}
+	return nil
 }
 
 func renderHighlight(ctx converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
@@ -139,9 +178,9 @@ func renderHighlight(ctx converter.Context, w converter.Writer, n *html.Node) co
 }
 
 var (
-	youtubeRe    = regexp.MustCompile(`(?:youtube\.com|youtube-nocookie\.com|youtu\.be)/(?:embed/|watch\?v=)?([a-zA-Z0-9_-]+)`)
-	tweetRe      = regexp.MustCompile(`(?:twitter\.com|x\.com)/([^/]+)/status/([0-9]+)`)
-	tweetEmbedRe = regexp.MustCompile(`(?:platform\.)?twitter\.com/embed/Tweet\.html\?.*?id=([0-9]+)`)
+	youtubeIDRe   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	tweetHandleRe = regexp.MustCompile(`^[A-Za-z0-9_]{1,15}$`)
+	tweetIDRe     = regexp.MustCompile(`^[0-9]+$`)
 )
 
 func renderEmbed(_ converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
@@ -149,27 +188,69 @@ func renderEmbed(_ converter.Context, w converter.Writer, n *html.Node) converte
 		return converter.RenderTryNext
 	}
 
-	src := getAttr(n, "src")
+	src := strings.TrimSpace(getAttr(n, "src"))
 	if src == "" {
 		return converter.RenderTryNext
 	}
 
-	if m := youtubeRe.FindStringSubmatch(src); m != nil {
-		w.WriteString("\n![](https://www.youtube.com/watch?v=" + m[1] + ")\n")
-		return converter.RenderSuccess
+	u, err := url.Parse(src)
+	if err != nil {
+		return converter.RenderTryNext
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return converter.RenderTryNext
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return converter.RenderTryNext
 	}
 
-	// Direct tweet URL: /user/status/id
-	if m := tweetRe.FindStringSubmatch(src); m != nil {
-		w.WriteString("\n![](https://x.com/" + m[1] + "/status/" + m[2] + ")\n")
+	if id := extractYouTubeEmbedID(host, u); id != "" {
+		w.WriteString("\n![](https://www.youtube.com/watch?v=" + id + ")\n")
 		return converter.RenderSuccess
 	}
 
 	// Platform embed: ?id=
-	if m := tweetEmbedRe.FindStringSubmatch(src); m != nil {
-		w.WriteString("\n![](https://x.com/i/status/" + m[1] + ")\n")
-		return converter.RenderSuccess
+	if (host == "platform.twitter.com" || host == "twitter.com") && u.Path == "/embed/Tweet.html" {
+		if id := u.Query().Get("id"); tweetIDRe.MatchString(id) {
+			w.WriteString("\n![](https://x.com/i/status/" + id + ")\n")
+			return converter.RenderSuccess
+		}
+	}
+
+	// Direct tweet URL: /user/status/id
+	if (hasHostOrSubdomain(host, "twitter.com") || hasHostOrSubdomain(host, "x.com")) && host != "platform.twitter.com" {
+		parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
+		if len(parts) == 3 && parts[1] == "status" && tweetHandleRe.MatchString(parts[0]) && tweetIDRe.MatchString(parts[2]) {
+			w.WriteString("\n![](https://x.com/" + parts[0] + "/status/" + parts[2] + ")\n")
+			return converter.RenderSuccess
+		}
 	}
 
 	return converter.RenderTryNext
+}
+
+func hasHostOrSubdomain(host, domain string) bool {
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+func extractYouTubeEmbedID(host string, u *url.URL) string {
+	var id string
+	switch {
+	case hasHostOrSubdomain(host, "youtu.be"):
+		id = strings.TrimPrefix(u.Path, "/")
+	case hasHostOrSubdomain(host, "youtube.com") || hasHostOrSubdomain(host, "youtube-nocookie.com"):
+		if rest, ok := strings.CutPrefix(u.Path, "/embed/"); ok {
+			id = rest
+		} else if u.Path == "/watch" {
+			id = u.Query().Get("v")
+		}
+	default:
+		return ""
+	}
+	if !youtubeIDRe.MatchString(id) {
+		return ""
+	}
+	return id
 }

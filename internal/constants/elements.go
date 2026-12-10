@@ -2,54 +2,6 @@
 // It includes CSS selectors for finding main content, removing unwanted elements, and processing footnotes.
 package constants
 
-// EntryPointElements are the elements that will be used to find the main content
-// JavaScript original code:
-// export const ENTRY_POINT_ELEMENTS = [
-//
-//	'#post',
-//	'.post-content',
-//	'.article-content',
-//	'#article-content',
-//	'.article_post',
-//	'.article-wrapper',
-//	'.entry-content',
-//	'.content-article',
-//	'.post',
-//	'.markdown-body',
-//	'article',
-//	'[role="article"]',
-//	'main',
-//	'[role="main"]',
-//	'body' // ensures there is always a match
-//
-// ];
-var EntryPointElements = []string{
-	"#post",
-	".post-content",
-	".post-body",
-	".article-content",
-	"#article-content",
-	".article_post",
-	".article-wrapper",
-	".entry-content",
-	".content-article",
-	".instapaper_body",
-	".post",
-	".markdown-body",
-	"article",
-	`[role="article"]`,
-	"main",
-	`[role="main"]`,
-	".article-body",
-	"#content",
-	"body", // ensures there is always a match
-}
-
-// MobileWidth is the width threshold for mobile styles
-// JavaScript original code:
-// export const MOBILE_WIDTH = 600;
-const MobileWidth = 600
-
 // BlockElements are HTML block-level elements
 // JavaScript original code:
 // export const BLOCK_ELEMENTS = ['div', 'section', 'article', 'main', 'aside', 'header', 'footer', 'nav', 'content'];

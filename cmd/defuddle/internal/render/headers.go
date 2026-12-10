@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/chromedp/cdproto"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
@@ -45,6 +46,9 @@ func interceptHeaders(ctx context.Context, t *chromedp.Target, source *url.URL, 
 			headers := scopedHeaders(source, ev.Request.URL, ev.Request.Headers, custom)
 			_, err = cdp.Call(ctx, t, fetch.ContinueRequest, fetch.ContinueRequestParams{RequestID: ev.RequestID, Headers: headers})
 			if err != nil {
+				if isAbortedInterceptionError(err) {
+					continue
+				}
 				if ctx.Err() == nil {
 					fail(err)
 				}
@@ -54,6 +58,14 @@ func interceptHeaders(ctx context.Context, t *chromedp.Target, source *url.URL, 
 	}()
 	_, err := cdp.Call(ctx, t, fetch.Enable, fetch.EnableParams{})
 	return err
+}
+
+// isAbortedInterceptionError reports whether err is a per-request CDP
+// InvalidParams (-32602) error returned when Chrome aborts a paused subrequest
+// before Fetch.continueRequest arrives.
+func isAbortedInterceptionError(err error) bool {
+	cdpErr, ok := errors.AsType[*cdproto.Error](err)
+	return ok && cdpErr.Code == -32602
 }
 
 func scopedHeaders(source *url.URL, raw string, existing network.Headers, custom http.Header) []*fetch.HeaderEntry {

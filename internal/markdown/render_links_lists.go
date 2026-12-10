@@ -51,18 +51,20 @@ func renderLink(ctx converter.Context, w converter.Writer, n *html.Node) convert
 }
 
 func formatMarkdownLinkDestination(href string) string {
+	href = strings.NewReplacer("\r", "%0D", "\n", "%0A").Replace(href)
 	if !linkWhitespaceRe.MatchString(href) {
-		return strings.NewReplacer("(", `\(`, ")", `\)`).Replace(href)
+		return strings.NewReplacer(`\`, `\\`, "(", `\(`, ")", `\)`).Replace(href)
 	}
-	return "<" + strings.ReplaceAll(href, ">", `\>`) + ">"
+	return "<" + strings.NewReplacer(`\`, `\\`, "<", `\<`, ">", `\>`).Replace(href) + ">"
 }
 
 func formatMarkdownLinkTitle(title string) string {
 	if title == "" {
 		return ""
 	}
-	title = linkTitleNewlineRe.ReplaceAllString(title, "\n")
-	title = strings.ReplaceAll(title, `"`, `\"`)
+	title = strings.ReplaceAll(title, "\r", "\n")
+	title = linkTitleNewlineRe.ReplaceAllString(title, " ")
+	title = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(title)
 	return ` "` + title + `"`
 }
 

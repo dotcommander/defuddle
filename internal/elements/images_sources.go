@@ -26,7 +26,7 @@ func isBase64Placeholder(src string) bool {
 
 // isSVGDataURL checks if a src is an SVG data URL.
 func isSVGDataURL(src string) bool {
-	return strings.HasPrefix(src, "data:image/svg+xml")
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(src)), "data:image/svg+xml")
 }
 
 // isValidImageURL checks if a URL is a valid image source (not data: URL, not empty).
@@ -44,41 +44,50 @@ func isValidImageURL(src string) bool {
 		strings.Contains(src, "photo")
 }
 
-// hasBetterImageSource checks if an element has alternative image sources
-// beyond its current src (data-src, data-srcset, or other image-URL attrs).
+// hasBetterImageSource checks if an element has allowlisted alternative image
+// sources beyond its current src.
 func hasBetterImageSource(el *goquery.Selection) bool {
-	if _, ok := el.Attr("data-src"); ok {
-		return true
-	}
-	if _, ok := el.Attr("data-srcset"); ok {
-		return true
-	}
 	if el.Length() == 0 {
 		return false
 	}
-	for _, attr := range el.Get(0).Attr {
-		if attr.Key == "src" {
-			continue
-		}
-		if imageExtRe.MatchString(attr.Val) {
+	for _, attr := range lazySrcAttrs {
+		if val, ok := el.Attr(attr); ok && isSafeImageURL(val) {
 			return true
 		}
+	}
+	if val, ok := el.Attr("data-image-loader"); ok && isSafeImageURL(val) {
+		return true
+	}
+	for _, attr := range lazySrcsetAttrs {
+		if val, ok := el.Attr(attr); ok && isSafeSrcset(val) {
+			return true
+		}
+	}
+	if val, ok := el.Attr("srcset"); ok && isSafeSrcset(val) {
+		return true
 	}
 	return false
 }
 
-// extractFirstURLFromSrcset extracts the first valid image URL from a srcset string.
-// Handles URLs containing commas (e.g. Substack CDN).
-func extractFirstURLFromSrcset(srcset string) string {
+// extractLargestURLFromSrcset selects the highest-resolution valid non-SVG URL
+// from a srcset string, preferring width (w) descriptors over density (x)
+// descriptors when mixed, and falling back to the first valid URL when no
+// descriptor is present. Handles CDN URLs containing commas before descriptors.
+func extractLargestURLFromSrcset(srcset string) string {
 	srcset = strings.TrimSpace(srcset)
 	if srcset == "" {
 		return ""
 	}
 
+	var bestWidthURL string
+	bestWidth := -1.0
+	var bestDensityURL string
+	bestDensity := -1.0
+
 	matches := srcsetEntryRe.FindAllStringSubmatchIndex(srcset, -1)
 	lastEnd := 0
 	for _, m := range matches {
-		// m[2]:m[3] is submatch 1 (the URL part)
+		// m[2]:m[3] is submatch 1 (the URL part), m[4]:m[5] is submatch 2 (descriptor)
 		urlPart := srcset[m[2]:m[3]]
 		if lastEnd > 0 {
 			// Trim leading comma separator from previous entry
@@ -87,14 +96,39 @@ func extractFirstURLFromSrcset(srcset string) string {
 		urlPart = strings.TrimSpace(urlPart)
 		lastEnd = m[1]
 
-		if urlPart == "" || isSVGDataURL(urlPart) {
+		if urlPart == "" || isSVGDataURL(urlPart) || !isSafeImageURL(urlPart) {
 			continue
 		}
-		return urlPart
+
+		desc := srcset[m[4]:m[5]]
+		unit := desc[len(desc)-1]
+		val, err := strconv.ParseFloat(desc[:len(desc)-1], 64)
+		if err != nil {
+			continue
+		}
+		switch unit {
+		case 'w':
+			if val > bestWidth {
+				bestWidth = val
+				bestWidthURL = urlPart
+			}
+		case 'x':
+			if val > bestDensity {
+				bestDensity = val
+				bestDensityURL = urlPart
+			}
+		}
 	}
 
-	// Fallback: first non-whitespace token
-	if m := urlPatternRe.FindString(srcset); m != "" && !isSVGDataURL(m) {
+	if bestWidthURL != "" {
+		return bestWidthURL
+	}
+	if bestDensityURL != "" {
+		return bestDensityURL
+	}
+
+	// Fallback: first non-whitespace token when no descriptor is present
+	if m := urlPatternRe.FindString(srcset); m != "" && !isSVGDataURL(m) && isSafeImageURL(m) {
 		return m
 	}
 	return ""

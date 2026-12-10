@@ -12,15 +12,22 @@ import (
 // unsafeElementNames are active HTML elements that must never survive in
 // extracted content, regardless of their namespace.
 var unsafeElementNames = map[string]struct{}{
-	"applet":   {},
-	"base":     {},
-	"embed":    {},
-	"frame":    {},
-	"frameset": {},
-	"noscript": {},
-	"object":   {},
-	"script":   {},
-	"style":    {},
+	"animate":          {},
+	"animatecolor":     {},
+	"animatemotion":    {},
+	"animatetransform": {},
+	"applet":           {},
+	"base":             {},
+	"discard":          {},
+	"embed":            {},
+	"frame":            {},
+	"frameset":         {},
+	"noscript":         {},
+	"object":           {},
+	"script":           {},
+	"set":              {},
+	"style":            {},
+	"template":         {},
 }
 
 // javascriptMIMETypes is the JavaScript MIME type group defined by WHATWG MIME
@@ -68,32 +75,60 @@ func SanitizeUnsafe(element *goquery.Selection) {
 		return
 	}
 
-	element.Find("*").Each(func(_ int, selected *goquery.Selection) {
-		if isUnsafeElement(selected.Get(0)) {
-			selected.Remove()
-		}
-	})
 	keptRoots := element.Nodes[:0]
-	element.Each(func(_ int, selected *goquery.Selection) {
-		if isUnsafeElement(selected.Get(0)) {
-			selected.Remove()
-			return
+	for _, root := range element.Nodes {
+		if root == nil {
+			continue
 		}
-		sanitizeNode(selected.Get(0))
-		keptRoots = append(keptRoots, selected.Get(0))
-	})
+		inMath := hasMathAncestor(root)
+		if root.Type == html.ElementNode && isUnsafeTag(strings.ToLower(root.Data), inMath) {
+			if root.Parent != nil {
+				root.Parent.RemoveChild(root)
+			}
+			continue
+		}
+		sanitizeSubtree(root, inMath)
+		keptRoots = append(keptRoots, root)
+	}
 	element.Nodes = keptRoots
-	element.Find("*").Each(func(_ int, selected *goquery.Selection) {
-		sanitizeNode(selected.Get(0))
-	})
 }
 
-func isUnsafeElement(n *html.Node) bool {
-	if n == nil || n.Type != html.ElementNode {
-		return false
+func hasMathAncestor(n *html.Node) bool {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Type == html.ElementNode && strings.EqualFold(p.Data, "math") {
+			return true
+		}
 	}
-	name := strings.ToLower(n.Data)
-	_, unsafe := unsafeElementNames[name]
+	return false
+}
+
+func sanitizeSubtree(n *html.Node, inMath bool) {
+	if n == nil {
+		return
+	}
+	if n.Type == html.ElementNode {
+		tag := strings.ToLower(n.Data)
+		if isUnsafeTag(tag, inMath) {
+			if n.Parent != nil {
+				n.Parent.RemoveChild(n)
+			}
+			return
+		}
+		sanitizeNode(n)
+		inMath = inMath || tag == "math"
+	}
+	for child := n.FirstChild; child != nil; {
+		next := child.NextSibling
+		sanitizeSubtree(child, inMath)
+		child = next
+	}
+}
+
+func isUnsafeTag(tag string, inMath bool) bool {
+	if inMath && tag == "title" {
+		return true
+	}
+	_, unsafe := unsafeElementNames[tag]
 	return unsafe
 }
 
@@ -270,8 +305,8 @@ func isDangerousDataURL(normalized string) bool {
 
 	metadata := strings.TrimSpace(normalized[len("data:"):comma])
 	rawEssence := metadata
-	if semi := strings.IndexByte(metadata, ';'); semi >= 0 {
-		rawEssence = metadata[:semi]
+	if before, _, ok := strings.Cut(metadata, ";"); ok {
+		rawEssence = before
 	}
 	rawEssence = strings.ToLower(strings.TrimSpace(rawEssence))
 	if rawEssence == "" {

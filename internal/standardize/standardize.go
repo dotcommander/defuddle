@@ -93,9 +93,14 @@ func ContentWithOptions(element *goquery.Selection, metadata *metadata.Metadata,
 	// Remove HTML comments (TS order: after spaces, before headings)
 	removeHTMLComments(element)
 
+	var title string
+	if metadata != nil {
+		title = metadata.Title
+	}
+
 	// Handle H1 elements - remove first one and convert others to H2
 	if options.ProcessHeadings {
-		standardizeHeadings(element, metadata.Title, doc)
+		standardizeHeadings(element, title, doc)
 	}
 
 	// Remove permalink anchors from headings
@@ -175,7 +180,11 @@ func ContentWithOptions(element *goquery.Selection, metadata *metadata.Metadata,
 		stripExtraBrElements(element)
 
 		// Clean up empty lines
-		removeEmptyLines(element, doc, debug)
+		var lang string
+		if metadata != nil {
+			lang = metadata.Language
+		}
+		removeEmptyLinesWithLang(element, doc, debug, lang)
 	} else {
 		// In debug mode, still do basic cleanup but preserve structure
 		stripUnwantedAttributes(element, debug)

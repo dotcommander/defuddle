@@ -1,6 +1,7 @@
 package elements
 
 import (
+	stdhtml "html"
 	"regexp"
 	"strings"
 
@@ -13,51 +14,196 @@ func containsImage(el *goquery.Selection) bool {
 	return el.Find("img, video, picture, source").Length() > 0
 }
 
-// findMainImage finds the most relevant image element, skipping placeholders.
-func findMainImage(el *goquery.Selection) *goquery.Selection {
-	// Check for picture elements first
-	if pic := el.Find("picture").First(); pic.Length() > 0 {
-		return pic
-	}
+// findMainImages returns all non-placeholder <picture> and standalone <img>
+// (not inside a <picture>) elements within el in document order, regardless of
+// whether alt is set. Falls back to video/source if no picture or img is found.
+func findMainImages(el *goquery.Selection) []*goquery.Selection {
+	var images []*goquery.Selection
+	containerNode := el.Get(0)
 
-	// Find non-placeholder imgs
-	imgs := el.Find("img")
-	totalImgs := imgs.Length()
-	var best *goquery.Selection
-	imgs.Each(func(_ int, img *goquery.Selection) {
-		if best != nil {
+	el.Find("picture, img").Each(func(_ int, s *goquery.Selection) {
+		tag := goquery.NodeName(s)
+		if tag == "picture" {
+			images = append(images, s)
 			return
 		}
-		src := img.AttrOr("src", "")
+		// Skip imgs inside a <picture> (the <picture> itself is collected).
+		if isInsideTag(s.Get(0), containerNode, "picture") {
+			return
+		}
+		src := strings.TrimSpace(s.AttrOr("src", ""))
 		if isSVGDataURL(src) || isBase64Placeholder(src) {
 			return
 		}
-		// Skip empty-alt images if there are multiple (likely decorative)
-		alt := strings.TrimSpace(img.AttrOr("alt", ""))
-		if alt == "" && totalImgs > 1 {
-			return
-		}
-		best = img
+		images = append(images, s)
 	})
-	if best != nil {
-		return best
+
+	if len(images) > 0 {
+		return images
 	}
 
 	// Video fallback
 	if vid := el.Find("video").First(); vid.Length() > 0 {
-		return vid
+		return []*goquery.Selection{vid}
 	}
 
 	// Source fallback
 	if src := el.Find("source").First(); src.Length() > 0 {
-		return src
+		return []*goquery.Selection{src}
 	}
 
 	// Last resort: any image element
 	if mediaEl := el.Find("img, picture, source, video").First(); mediaEl.Length() > 0 {
-		return mediaEl
+		return []*goquery.Selection{mediaEl}
 	}
 	return nil
+}
+
+// isInsideTag reports whether node has an ancestor with the given tag name
+// before reaching boundary (exclusive).
+func isInsideTag(node, boundary *html.Node, tag string) bool {
+	if node == nil {
+		return false
+	}
+	for cur := node.Parent; cur != nil && cur != boundary; cur = cur.Parent {
+		if cur.Type == html.ElementNode && cur.Data == tag {
+			return true
+		}
+	}
+	return false
+}
+
+// keepImageLink returns the HTML for img, preserving an enclosing <a href="...">
+// wrapper if one exists inside container (excluding container itself).
+func keepImageLink(img, container *goquery.Selection) string {
+	imgHTML, err := goquery.OuterHtml(img)
+	if err != nil {
+		return ""
+	}
+	if img.Length() == 0 || container.Length() == 0 {
+		return imgHTML
+	}
+
+	containerNode := container.Get(0)
+	for cur := img.Get(0).Parent; cur != nil && cur != containerNode; cur = cur.Parent {
+		if cur.Type == html.ElementNode && cur.Data == "a" {
+			var href string
+			for _, attr := range cur.Attr {
+				if attr.Key == "href" {
+					href = strings.TrimSpace(attr.Val)
+					break
+				}
+			}
+			if href == "" || strings.HasPrefix(strings.ToLower(href), "javascript:") {
+				continue
+			}
+			var b strings.Builder
+			b.WriteString("<a")
+			for _, attr := range cur.Attr {
+				b.WriteByte(' ')
+				b.WriteString(attr.Key)
+				b.WriteString(`="`)
+				b.WriteString(stdhtml.EscapeString(attr.Val))
+				b.WriteByte('"')
+			}
+			b.WriteByte('>')
+			b.WriteString(imgHTML)
+			b.WriteString("</a>")
+			return b.String()
+		}
+	}
+	return imgHTML
+}
+
+// createFigure builds a normalized <figure> HTML string containing all images
+// (with preserved <a href="..."> wrappers) and an optional cleaned <figcaption>.
+func createFigure(imgs []*goquery.Selection, container, caption *goquery.Selection) string {
+	var b strings.Builder
+	b.WriteString("<figure>")
+	for _, img := range imgs {
+		b.WriteString(keepImageLink(img, container))
+	}
+	if caption != nil && caption.Length() > 0 && hasMeaningfulCaption(caption) {
+		if capHTML := buildCaptionHTML(caption); capHTML != "" {
+			b.WriteString("<figcaption>")
+			b.WriteString(capHTML)
+			b.WriteString("</figcaption>")
+		}
+	}
+	b.WriteString("</figure>")
+	return b.String()
+}
+
+// buildCaptionHTML preserves inline caption HTML when it contains no media
+// elements and no repeated long text nodes (len >= 10), falling back to safe
+// deduplicated escaped text otherwise.
+func buildCaptionHTML(caption *goquery.Selection) string {
+	if caption == nil || caption.Length() == 0 {
+		return ""
+	}
+	hasMedia := caption.Find("img, picture, video, figure").Length() > 0
+	if !hasMedia && !hasRepeatedLongTextNodes(caption.Get(0)) {
+		if inner, err := caption.Html(); err == nil && strings.TrimSpace(inner) != "" {
+			return inner
+		}
+	}
+
+	var parts []string
+	seen := make(map[string]bool)
+	collectDeduplicatedText(caption.Get(0), seen, &parts)
+	return stdhtml.EscapeString(strings.Join(parts, " "))
+}
+
+// hasRepeatedLongTextNodes reports whether root contains duplicate trimmed
+// text nodes of length >= 10.
+func hasRepeatedLongTextNodes(root *html.Node) bool {
+	seen := make(map[string]bool)
+	return walkRepeatedLongText(root, seen)
+}
+
+func walkRepeatedLongText(n *html.Node, seen map[string]bool) bool {
+	if n == nil {
+		return false
+	}
+	if n.Type == html.TextNode {
+		t := strings.TrimSpace(n.Data)
+		if len(t) >= 10 {
+			if seen[t] {
+				return true
+			}
+			seen[t] = true
+		}
+		return false
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if walkRepeatedLongText(c, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+func collectDeduplicatedText(n *html.Node, seen map[string]bool, parts *[]string) {
+	if n == nil {
+		return
+	}
+	if n.Type == html.ElementNode {
+		switch n.Data {
+		case "img", "picture", "video", "figure", "script", "style":
+			return
+		}
+	}
+	if n.Type == html.TextNode {
+		t := strings.TrimSpace(n.Data)
+		if t != "" && !seen[t] {
+			seen[t] = true
+			*parts = append(*parts, t)
+		}
+		return
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		collectDeduplicatedText(c, seen, parts)
+	}
 }
 
 // captionSelectors is the combined selector for caption-like elements.

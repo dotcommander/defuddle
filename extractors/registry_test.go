@@ -479,3 +479,32 @@ func TestRegistry_NilResultFallsThroughAndReevaluatesDocument(t *testing.T) {
 		assert.Equal(t, tc.want, ext.Name())
 	}
 }
+
+func TestInitializeBuiltins_NegativeSpoofedAndEmbeddedURLs(t *testing.T) {
+	t.Parallel()
+
+	r := NewRegistry()
+	r.initializeBuiltins()
+	doc := newTestDoc(t, "<html><body><p>Plain content</p></body></html>")
+
+	cases := []struct {
+		name string
+		url  string
+	}{
+		{"embedded c2.com path", "https://blog.example.com/notes/c2.com/wiki/history"},
+		{"embedded wikipedia path", "https://blog.example.com/why-en.wikipedia.org-matters"},
+		{"wikipedia suffix spoof", "https://en.wikipedia.org.evil.example/wiki/Go"},
+		{"embedded hackernews path", "https://archive.example/news.ycombinator.com/item?id=123"},
+		{"embedded substack path", "https://blog.example.com/migrating-from-.substack.com"},
+		{"embedded x.com article path", "https://blog.example.com/x.com/user/article/1"},
+		{"embedded youtu.be path", "https://blog.example.com/youtu.be/abc123"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ext := r.FindExtractor(doc, tc.url, nil)
+			assert.Nil(t, ext, "expected nil extractor for %s", tc.url)
+		})
+	}
+}

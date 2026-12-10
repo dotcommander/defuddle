@@ -5,8 +5,6 @@ import (
 	"iter"
 	"sync"
 	"sync/atomic"
-
-	"golang.org/x/sync/errgroup"
 )
 
 // URLResult pairs a URL with its extraction result or error.
@@ -21,30 +19,29 @@ type URLResult struct {
 // Each item uses its final response URL as the document base, ignoring a shared
 // Options.URL override; URLResult.URL always retains the submitted URL.
 func ParseFromURLs(ctx context.Context, urls []string, options *Options) []URLResult {
-	if options == nil {
-		options = &Options{}
+	var baseOpts Options
+	if options != nil {
+		baseOpts = *options
 	}
-	limit := options.MaxConcurrency
+	baseOpts.URL = ""
+	limit := baseOpts.MaxConcurrency
 	if limit <= 0 {
 		limit = 5
 	}
 
 	results := make([]URLResult, len(urls))
 
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(limit)
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, limit)
 	for i, u := range urls {
-		// each slot owns its own error; never short-circuit the group
-		g.Go(func() error {
-			// Copy options per URL so URL field doesn't collide
-			opts := *options
-			opts.URL = ""
-			result, err := ParseFromURL(gctx, u, &opts)
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			result, err := ParseFromURL(ctx, u, &baseOpts)
 			results[i] = URLResult{URL: u, Result: result, Err: err}
-			return nil
 		})
 	}
-	_ = g.Wait()
+	wg.Wait()
 	return results
 }
 
@@ -81,10 +78,8 @@ func ParseFromURLsSeq(ctx context.Context, urls []string, options *Options) iter
 			result URLResult
 		}
 		completed := make(chan indexedResult)
-		workers.Add(limit)
 		for range limit {
-			go func() {
-				defer workers.Done()
+			workers.Go(func() {
 				for batchCtx.Err() == nil {
 					index := int(next.Add(1) - 1)
 					if index >= len(urls) {
@@ -98,7 +93,7 @@ func ParseFromURLsSeq(ctx context.Context, urls []string, options *Options) iter
 						return
 					}
 				}
-			}()
+			})
 		}
 		done := make(chan struct{})
 		go func() {

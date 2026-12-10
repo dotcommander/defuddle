@@ -80,10 +80,7 @@ func Classify(html string) Classification {
 
 	// contentLen is the better of semantic-tag text and total (script-free) body
 	// text, so div-only pages aren't mistaken for empty shells.
-	contentLen := visibleLen
-	if bodyLen > contentLen {
-		contentLen = bodyLen
-	}
+	contentLen := max(bodyLen, visibleLen)
 
 	// jsNoticeInBody: the rendered content itself is a "turn on JavaScript"
 	// message — a definitive shell tell regardless of length.

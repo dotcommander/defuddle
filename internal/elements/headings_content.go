@@ -49,6 +49,21 @@ func (p *HeadingProcessor) processHeading(s *goquery.Selection, options *Heading
 	// Remove navigation elements
 	p.removeNavigationElements(clone)
 
+	// Preserve <math> elements and <sup id="fnref:..."> footnote references
+	// instead of flattening the heading to plain text.
+	if clone.Find(`math, sup[id^="fnref:"]`).Length() > 0 {
+		if innerHTML, err := clone.Html(); err == nil {
+			innerHTML = strings.TrimSpace(innerHTML)
+			if options.PreserveStructure {
+				p.replaceHeadingWithHTML(s, innerHTML)
+			} else {
+				s.SetHtml(innerHTML)
+			}
+			slog.Debug("cleaned heading with preserved math/footnotes", "cleanedLength", len(innerHTML))
+			return
+		}
+	}
+
 	// Get cleaned text content
 	textContent := strings.TrimSpace(clone.Text())
 
@@ -118,8 +133,8 @@ func (p *HeadingProcessor) extractNavigationTexts(s *goquery.Selection) []string
 		shouldExtract := false
 		var extractedText string
 
-		// Check for anchor links with hash
-		if child.Is("a") {
+		// Check for anchor links with hash, except footnote references
+		if child.Is("a") && !isFootnoteRefAnchor(child) {
 			href, hasHref := child.Attr("href")
 			if hasHref && (strings.Contains(href, "#") || strings.HasPrefix(href, "#")) {
 				extractedText = strings.TrimSpace(child.Text())
@@ -138,13 +153,16 @@ func (p *HeadingProcessor) extractNavigationTexts(s *goquery.Selection) []string
 			shouldExtract = true // But don't extract text from buttons
 		}
 
-		// Check for spans/divs containing anchor links
+		// Check for spans/divs containing non-footnote anchor links
 		if child.Is("span, div") {
-			anchor := child.Find("a[href^=\"#\"]").First()
-			if anchor.Length() > 0 {
-				extractedText = strings.TrimSpace(anchor.Text())
-				shouldExtract = true
-			}
+			child.Find(`a[href^="#"]`).EachWithBreak(func(_ int, a *goquery.Selection) bool {
+				if !isFootnoteRefAnchor(a) {
+					extractedText = strings.TrimSpace(a.Text())
+					shouldExtract = true
+					return false
+				}
+				return true
+			})
 		}
 
 		// Store navigation text if it's meaningful

@@ -251,3 +251,113 @@ func TestSanitizeUnsafe_StripsFormactionAndXLinkHref(t *testing.T) {
 		assert.False(t, attr.Key == "href" || attr.Key == "xlink:href", "unsafe xlink href survived: %#v", attr)
 	}
 }
+
+func TestSanitizeUnsafe_RemovesSVGAnimationElements(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		html string
+		tag  string
+	}{
+		{
+			name: "set self-closing",
+			html: `<div><svg><a><text>click</text><set attributeName="href" to="javascript:alert(1)"/></a></svg></div>`,
+			tag:  "set",
+		},
+		{
+			name: "set non-empty with desc",
+			html: `<div><svg><a><text>click</text><set attributeName="href" to="javascript:alert(1)"><desc>x</desc></set></a></svg></div>`,
+			tag:  "set",
+		},
+		{
+			name: "animate non-empty with nbsp",
+			html: `<div><svg><a><text>click</text><animate attributeName="xlink:href" values="javascript:alert(1)">&nbsp;</animate></a></svg></div>`,
+			tag:  "animate",
+		},
+		{
+			name: "animateMotion",
+			html: `<div><svg><circle cx="2" cy="3" r="1"></circle><animateMotion path="M0,0 L10,10" dur="1s"><desc>x</desc></animateMotion></svg></div>`,
+			tag:  "animatemotion",
+		},
+		{
+			name: "animateTransform",
+			html: `<div><svg><rect width="10" height="10"></rect><animateTransform attributeName="transform" type="rotate" from="0" to="360">&nbsp;</animateTransform></svg></div>`,
+			tag:  "animatetransform",
+		},
+		{
+			name: "animateColor",
+			html: `<div><svg><rect width="10" height="10"></rect><animateColor attributeName="fill" from="red" to="blue" dur="1s"/></svg></div>`,
+			tag:  "animatecolor",
+		},
+		{
+			name: "discard",
+			html: `<div><svg><rect width="10" height="10"></rect><discard begin="2s"/></svg></div>`,
+			tag:  "discard",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			sel := parseSelection(t, tt.html)
+			SanitizeUnsafe(sel)
+			out, err := sel.Html()
+			require.NoError(t, err)
+			assert.Empty(t, sel.Find(tt.tag).Nodes)
+			assert.NotContains(t, strings.ToLower(out), "<"+tt.tag)
+			assert.NotContains(t, strings.ToLower(out), "javascript:alert(1)")
+		})
+	}
+}
+
+func TestSanitizeUnsafe_RemovesTemplate(t *testing.T) {
+	t.Parallel()
+
+	sel := parseSelection(t, `<div><template><script>alert(1)</script><p>hidden</p></template><p>safe</p></div>`)
+	SanitizeUnsafe(sel)
+	out, err := sel.Html()
+	require.NoError(t, err)
+	assert.Empty(t, sel.Find("template").Nodes)
+	assert.Empty(t, sel.Find("script").Nodes)
+	assert.NotContains(t, strings.ToLower(out), "<template")
+	assert.NotContains(t, out, "alert(1)")
+	assert.Contains(t, out, "safe")
+}
+
+func TestSanitizeUnsafe_StripsTitleInsideMath(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		html         string
+		survivingSel string
+	}{
+		{
+			name:         "direct math child",
+			html:         `<div><math><mi>x</mi><title>&lt;img src=x onerror=alert(1)&gt;</title></math></div>`,
+			survivingSel: "math mi",
+		},
+		{
+			name:         "nested mtext child",
+			html:         `<div><math><mtext><title>&lt;img src=x onerror=alert(1)&gt;</title></mtext><mi>x</mi></math></div>`,
+			survivingSel: "math mtext",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			sel := parseSelection(t, tt.html)
+			SanitizeUnsafe(sel)
+			out, err := sel.Html()
+			require.NoError(t, err)
+			assert.Empty(t, sel.Find("math title").Nodes)
+			assert.NotContains(t, strings.ToLower(out), "<title")
+			assert.NotContains(t, out, "onerror")
+			assert.Equal(t, 1, sel.Find("math").Length())
+			assert.Equal(t, 1, sel.Find(tt.survivingSel).Length())
+			assert.Contains(t, sel.Find("math mi").Text(), "x")
+		})
+	}
+}

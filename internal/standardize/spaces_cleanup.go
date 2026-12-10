@@ -142,7 +142,7 @@ import (
 //
 // removeEmptyTextNodes is the first pass: remove empty text nodes and clean up
 // text content. removedCount accumulates characters/nodes removed (diagnostic only).
-func removeEmptyTextNodes(node *html.Node, removedCount *int) {
+func removeEmptyTextNodes(node *html.Node, removedCount *int, isFrench bool) {
 	// Skip if inside pre, code, or math
 	if node.Type == html.ElementNode {
 		tag := strings.ToLower(node.Data)
@@ -157,7 +157,7 @@ func removeEmptyTextNodes(node *html.Node, removedCount *int) {
 		children = append(children, child)
 	}
 	for _, child := range children {
-		removeEmptyTextNodes(child, removedCount)
+		removeEmptyTextNodes(child, removedCount, isFrench)
 	}
 
 	// Then handle this node
@@ -191,8 +191,12 @@ func removeEmptyTextNodes(node *html.Node, removedCount *int) {
 			// Multiple spaces between elements -> single space
 			newText = onlySpacesRe.ReplaceAllString(newText, " ")
 
-			// Remove spaces before punctuation
-			newText = spaceBeforePunctRe.ReplaceAllString(newText, "$1")
+			// Remove spaces before punctuation (preserve spaces before : ; ! ? in French)
+			if isFrench {
+				newText = spaceBeforeFrenchPunctRe.ReplaceAllString(newText, "$1")
+			} else {
+				newText = spaceBeforePunctRe.ReplaceAllString(newText, "$1")
+			}
 
 			// Clean up zero-width characters and multiple non-breaking spaces
 			newText = zeroWidthCharsRe.ReplaceAllString(newText, "")

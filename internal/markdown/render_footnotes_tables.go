@@ -49,15 +49,15 @@ func footnoteDefinition(ctx converter.Context, li *html.Node) string {
 	// Extract footnote ID from li's id attribute
 	liID := strings.TrimSpace(getAttr(li, "id"))
 	id := liID
-	if strings.HasPrefix(liID, "fn:") {
-		id = strings.TrimPrefix(liID, "fn:")
+	if after, ok := strings.CutPrefix(liID, "fn:"); ok {
+		id = after
 	} else {
 		tail := liID
 		if idx := strings.LastIndex(liID, "/"); idx >= 0 {
 			tail = liID[idx+1:]
 		}
-		if strings.HasPrefix(tail, "cite_note-") {
-			id = strings.TrimPrefix(tail, "cite_note-")
+		if after, ok := strings.CutPrefix(tail, "cite_note-"); ok {
+			id = after
 		}
 	}
 	id = strings.TrimSpace(id)
@@ -102,7 +102,7 @@ func footnoteDefinition(ctx converter.Context, li *html.Node) string {
 
 // renderTableSpecial handles ArXiv equation tables and complex tables (colspan/rowspan).
 // ArXiv tables → LaTeX; complex tables → cleaned raw HTML.
-func renderArXivEquationTable(_ converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
+func renderArXivEquationTable(ctx converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
 	if n.Type != html.ElementNode || n.Data != "table" {
 		return converter.RenderTryNext
 	}
@@ -126,6 +126,25 @@ func renderArXivEquationTable(_ converter.Context, w converter.Writer, n *html.N
 		w.WriteString(cleaned)
 		w.WriteString("\n\n")
 		return converter.RenderSuccess
+	}
+
+	// Simple tables with a direct child <caption>: render caption above the table
+	// and remove it so the table plugin doesn't emit a duplicate caption below.
+	var captionNode *html.Node
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && c.Data == "caption" {
+			captionNode = c
+			break
+		}
+	}
+	if captionNode != nil {
+		var buf bytes.Buffer
+		ctx.RenderChildNodes(ctx, &buf, captionNode)
+		caption := strings.TrimSpace(buf.String())
+		n.RemoveChild(captionNode)
+		if caption != "" {
+			w.WriteString("\n\n" + caption + "\n\n")
+		}
 	}
 
 	return converter.RenderTryNext

@@ -3,10 +3,12 @@ package render
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto"
 	"github.com/dotcommander/defuddle"
 )
 
@@ -48,9 +50,9 @@ func TestRenderExpiredParentReturnsDeadlineWithoutChrome(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
-	html, err := RenderHTML(ctx, "https://example.com", Config{ChromePath: "missing-chrome"})
-	if html != "" || !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, defuddle.ErrTimeout) || errors.Is(err, ErrChromeNotFound) {
-		t.Fatalf("html=%q err=%v", html, err)
+	doc, err := RenderHTML(ctx, "https://example.com", Config{ChromePath: "missing-chrome"})
+	if doc != (Document{}) || !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, defuddle.ErrTimeout) || errors.Is(err, ErrChromeNotFound) {
+		t.Fatalf("doc=%+v err=%v", doc, err)
 	}
 }
 
@@ -74,5 +76,27 @@ func TestScopedHeadersPreservesMultipleValues(t *testing.T) {
 	}
 	if got := scopedHeaders(source, source.String(), nil, nil); len(got) != 0 {
 		t.Fatalf("unexpected headers: %#v", got)
+	}
+}
+
+func TestIsAbortedInterceptionError(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"invalid interception id", &cdproto.Error{Code: -32602, Message: "Invalid InterceptionId."}, true},
+		{"wrapped invalid params", fmt.Errorf("continue: %w", &cdproto.Error{Code: -32602, Message: "Invalid state"}), true},
+		{"internal protocol error", &cdproto.Error{Code: -32000, Message: "Target closed"}, false},
+		{"transport error", context.Canceled, false},
+		{"nil error", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := isAbortedInterceptionError(tc.err); got != tc.want {
+				t.Fatalf("isAbortedInterceptionError(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
 	}
 }

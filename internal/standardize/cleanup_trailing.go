@@ -1,6 +1,7 @@
 package standardize
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
@@ -39,11 +40,11 @@ func removeTrailingHeadings(element *goquery.Selection) {
 	headings.Each(func(_ int, h *goquery.Selection) {
 		nodes = append(nodes, h)
 	})
-	for i := len(nodes) - 1; i >= 0; i-- {
-		if hasContentAfter(nodes[i], element) {
+	for _, node := range slices.Backward(nodes) {
+		if hasContentAfter(node, element) {
 			break
 		}
-		nodes[i].Remove()
+		node.Remove()
 	}
 }
 

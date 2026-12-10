@@ -16,13 +16,13 @@ func (p *ImageProcessor) transformSpanImages(scope *goquery.Selection) {
 			return
 		}
 
-		// Preserve spans that contain multiple images/media elements.
-		if el.Find("img").Length() > 1 || el.Find("picture").Length() > 1 || el.Find("video").Length() > 1 {
+		// Preserve spans that contain multiple video elements.
+		if el.Find("video").Length() > 1 {
 			return
 		}
 
-		imgEl := findMainImage(el)
-		if imgEl == nil || imgEl.Length() == 0 {
+		imgs := findMainImages(el)
+		if len(imgs) == 0 {
 			return
 		}
 
@@ -39,19 +39,16 @@ func (p *ImageProcessor) transformSpanImages(scope *goquery.Selection) {
 			return
 		}
 
-		imgHTML, err := goquery.OuterHtml(imgEl)
-		if err != nil {
-			return
-		}
-
 		if hasCaption {
-			captionHTML, _ := caption.Html()
+			figHTML := createFigure(imgs, el, caption)
 			if !isDescendantNode(el.Get(0), caption.Get(0)) {
 				caption.Remove()
 			}
-			el.ReplaceWithHtml("<figure>" + imgHTML + "<figcaption>" + captionHTML + "</figcaption></figure>")
-		} else {
-			el.ReplaceWithHtml(imgHTML)
+			el.ReplaceWithHtml(figHTML)
+		} else if len(imgs) == 1 {
+			if imgHTML := keepImageLink(imgs[0], el); imgHTML != "" {
+				el.ReplaceWithHtml(imgHTML)
+			}
 		}
 	})
 }
@@ -61,6 +58,12 @@ func (p *ImageProcessor) transformSpanImages(scope *goquery.Selection) {
 // transformFigures normalizes figure elements and paragraphs with caption children.
 func (p *ImageProcessor) transformFigures(scope *goquery.Selection) {
 	scope.Find(`figure, p`).Each(func(_ int, el *goquery.Selection) {
+		// Skip outer figure containers that hold nested figures (e.g. galleries)
+		// so each inner figure is processed individually.
+		if goquery.NodeName(el) == "figure" && el.Find("figure").Length() > 0 {
+			return
+		}
+
 		// For <p>, only match if it has a child with a caption class
 		if goquery.NodeName(el) == "p" {
 			if el.Find(`[class*="caption"]`).Length() == 0 {
@@ -72,8 +75,8 @@ func (p *ImageProcessor) transformFigures(scope *goquery.Selection) {
 			return
 		}
 
-		imgEl := findMainImage(el)
-		if imgEl == nil || imgEl.Length() == 0 {
+		imgs := findMainImages(el)
+		if len(imgs) == 0 {
 			return
 		}
 
@@ -82,21 +85,11 @@ func (p *ImageProcessor) transformFigures(scope *goquery.Selection) {
 			return
 		}
 
-		// Re-find current image (may have been modified by earlier rules)
-		currentImg := findMainImage(el)
-		if currentImg == nil || currentImg.Length() == 0 {
-			return
-		}
-
-		imgHTML, err := goquery.OuterHtml(currentImg)
-		if err != nil {
-			return
-		}
-		captionHTML, _ := caption.Html()
+		figHTML := createFigure(imgs, el, caption)
 		if !isDescendantNode(el.Get(0), caption.Get(0)) {
 			caption.Remove()
 		}
-		el.ReplaceWithHtml("<figure>" + imgHTML + "<figcaption>" + captionHTML + "</figcaption></figure>")
+		el.ReplaceWithHtml(figHTML)
 	})
 }
 

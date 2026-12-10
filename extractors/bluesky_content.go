@@ -90,7 +90,7 @@ func (e *BlueskyExtractor) cleanPostText(item *goquery.Selection) string {
 	}
 
 	var paras []string
-	for _, p := range strings.Split(combined, "\n") {
+	for p := range strings.SplitSeq(combined, "\n") {
 		p = strings.TrimSpace(p)
 		if p != "" {
 			paras = append(paras, fmt.Sprintf("<p>%s</p>", p))

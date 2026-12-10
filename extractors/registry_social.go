@@ -1,8 +1,6 @@
 package extractors
 
 import (
-	"regexp"
-
 	"github.com/PuerkitoBio/goquery"
 )
 
@@ -32,8 +30,6 @@ func registerSocial(r *Registry) {
 		Patterns: []any{
 			"x.com",
 			"twitter.com",
-			regexp.MustCompile(`x\.com/.*/article/.*`),
-			regexp.MustCompile(`twitter\.com/.*/article/.*`),
 		},
 		Extractor: func(doc *goquery.Document, url string, schemaOrgData any) BaseExtractor {
 			xa := NewXArticleExtractor(doc, url, schemaOrgData)

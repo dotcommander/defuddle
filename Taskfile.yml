@@ -103,7 +103,7 @@ tasks:
       - |
         if [ "{{.GOLANGCI_LINT_VERSION}}" != "{{.REQUIRED_GOLANGCI_LINT_VERSION}}" ]; then
           echo "Installing golangci-lint v{{.REQUIRED_GOLANGCI_LINT_VERSION}} (current: {{.GOLANGCI_LINT_VERSION}})..."
-          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b {{.GOBIN}} v{{.REQUIRED_GOLANGCI_LINT_VERSION}}
+          GOBIN={{.GOBIN}} GOWORK=off go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v{{.REQUIRED_GOLANGCI_LINT_VERSION}}
           echo "golangci-lint v{{.REQUIRED_GOLANGCI_LINT_VERSION}} installed successfully"
         fi
     status:
@@ -169,7 +169,7 @@ tasks:
     desc: Build the CLI binary
     cmds:
       - echo "Building {{.BINARY_NAME}}..."
-      - go build -o {{.GOBIN}}/{{.BINARY_NAME}} ./{{.CLI_FOLDER}}
+      - go build -ldflags="-s -w" -o {{.GOBIN}}/{{.BINARY_NAME}} ./{{.CLI_FOLDER}}
       - echo "Binary built at {{.GOBIN}}/{{.BINARY_NAME}}"
 
   build-cli:

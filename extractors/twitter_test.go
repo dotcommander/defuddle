@@ -501,3 +501,114 @@ func TestTwitterExtractor_Extract_QuotedTweet(t *testing.T) {
 	assert.Contains(t, result.ContentHTML, `class="quoted-tweet"`)
 	assert.Contains(t, result.ContentHTML, "the quoted tweet text")
 }
+
+// ─── Redesigned X (no data-testid) ────────────────────────────────────────────
+
+func TestTwitterExtractor_Redesign_SingleTweet(t *testing.T) {
+	t.Parallel()
+	html := `<html><body>
+<main role="main">
+  <article>
+    <div>
+      <a href="/redesignuser?s=20">Redesign User</a>
+      <a href="/redesignuser">@redesignuser</a>
+      <a href="/redesignuser/status/1768582400000000000">Mar 15</a>
+    </div>
+    <div dir="auto" lang="en">Hello from redesigned X</div>
+  </article>
+</main>
+</body></html>`
+	doc := newTestDoc(t, html)
+	ext := NewTwitterExtractor(doc, "https://x.com/redesignuser/status/1768582400000000000", nil)
+	require.True(t, ext.CanExtract())
+
+	result := ext.Extract()
+	require.NotNil(t, result)
+	assert.Equal(t, "@redesignuser", ext.getTweetAuthor())
+	assert.Equal(t, "@redesignuser", result.ExtractedContent["tweetAuthor"])
+	assert.Equal(t, "Thread by @redesignuser", result.Variables["title"])
+	assert.Equal(t, "Hello from redesigned X", result.Variables["description"])
+	assert.Contains(t, result.ContentHTML, "<strong>Redesign User</strong>")
+	assert.Contains(t, result.ContentHTML, `<span class="tweet-handle">@redesignuser</span>`)
+	assert.Contains(t, result.ContentHTML, `href="https://x.com/redesignuser/status/1768582400000000000"`)
+	assert.Contains(t, result.ContentHTML, ">2024-03-15</a>")
+	assert.Contains(t, result.ContentHTML, "Hello from redesigned X")
+}
+
+func TestTwitterExtractor_SnowflakeDate(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "2024-03-15", snowflakeDate("1768582400000000000"))
+	assert.Equal(t, "", snowflakeDate("12345"))
+	assert.Equal(t, "", snowflakeDate("not-a-number-1234567"))
+}
+
+func TestTwitterExtractor_Redesign_ThreadTweets(t *testing.T) {
+	t.Parallel()
+	html := `<html><body>
+<div aria-label="Timeline: Conversation">
+  <article>
+    <a href="/threadauthor">Thread Author</a>
+    <a href="/threadauthor/status/1768582400000000000">
+      <time datetime="2024-03-15T10:00:00Z">Mar 15</time>
+    </a>
+    <div dir="auto" lang="en">First redesigned post</div>
+  </article>
+  <article>
+    <a href="/threadauthor">Thread Author</a>
+    <a href="/threadauthor/status/1768582400000000001">
+      <time datetime="2024-03-15T10:01:00Z">Mar 15</time>
+    </a>
+    <div dir="auto" lang="en">Second redesigned post</div>
+  </article>
+</div>
+</body></html>`
+	doc := newTestDoc(t, html)
+	ext := NewTwitterExtractor(doc, "https://x.com/threadauthor/status/1768582400000000000", nil)
+	require.True(t, ext.CanExtract())
+	require.Len(t, ext.threadTweets, 1)
+
+	result := ext.Extract()
+	require.NotNil(t, result)
+	assert.Contains(t, result.ContentHTML, "First redesigned post")
+	assert.Contains(t, result.ContentHTML, `class="thread-tweets"`)
+	assert.Contains(t, result.ContentHTML, "Second redesigned post")
+}
+
+func TestTwitterExtractor_Redesign_EmbeddedTweetFrameQuotedTweet(t *testing.T) {
+	t.Parallel()
+	html := `<html><body>
+<article>
+  <a href="/outer">Outer Author</a>
+  <a href="/outer/status/1768582400000000000">Mar 15</a>
+  <div dir="auto" lang="en">Outer commentary</div>
+  <img src="https://pbs.twimg.com/media/outer123?format=jpg&amp;name=small" alt="Outer photo" />
+  <div data-slot="embedded-tweet-frame">
+    <article>
+      <a href="/inner">Inner Author</a>
+      <a href="/inner/status/1768582400000000010">Mar 15</a>
+      <div dir="auto" lang="en">Quoted inner text</div>
+      <img src="https://pbs.twimg.com/media/inner456?format=jpg&amp;name=small" alt="Inner photo" />
+    </article>
+  </div>
+</article>
+</body></html>`
+	doc := newTestDoc(t, html)
+	ext := NewTwitterExtractor(doc, "https://x.com/outer/status/1768582400000000000", nil)
+	require.True(t, ext.CanExtract())
+	// Nested article inside embedded-tweet-frame must not be treated as a thread tweet.
+	assert.Empty(t, ext.threadTweets)
+
+	result := ext.Extract()
+	require.NotNil(t, result)
+	assert.Contains(t, result.ContentHTML, "Outer commentary")
+	assert.Contains(t, result.ContentHTML, `alt="Outer photo"`)
+	assert.Contains(t, result.ContentHTML, `class="quoted-tweet"`)
+	assert.Contains(t, result.ContentHTML, "Quoted inner text")
+	assert.Contains(t, result.ContentHTML, "<strong>Inner Author</strong>")
+
+	// Inner photo must appear only inside the quoted tweet, not in the outer tweet's media.
+	quotedIdx := strings.Index(result.ContentHTML, `<blockquote class="quoted-tweet">`)
+	require.Greater(t, quotedIdx, 0)
+	assert.NotContains(t, result.ContentHTML[:quotedIdx], `alt="Inner photo"`)
+	assert.Contains(t, result.ContentHTML[quotedIdx:], `alt="Inner photo"`)
+}

@@ -62,9 +62,24 @@ func (p substackPost) authorName() string {
 	return ""
 }
 
-// substackPreloads wraps the window._preloads shape that holds the post.
+// substackPreloads wraps the window._preloads / script#preloads-json shape that holds the post.
 type substackPreloads struct {
-	Post substackPost `json:"post"`
+	Post     *substackPost `json:"post"`
+	FeedData *struct {
+		InitialPost *struct {
+			Post *substackPost `json:"post"`
+		} `json:"initialPost"`
+	} `json:"feedData"`
+}
+
+func (p substackPreloads) resolvedPost() *substackPost {
+	if p.Post != nil {
+		return p.Post
+	}
+	if p.FeedData != nil && p.FeedData.InitialPost != nil {
+		return p.FeedData.InitialPost.Post
+	}
+	return nil
 }
 
 // NewSubstackExtractor creates a new Substack extractor.
@@ -146,10 +161,22 @@ func (e *SubstackExtractor) Extract() *ExtractorResult {
 }
 
 // parsePreloads extracts the Substack preloaded JSON data.
-// Supports both direct object literals (`window._preloads = {...};`) and
-// Substack's string-wrapped form (`window._preloads = JSON.parse("...");`).
+// Supports <script id="preloads-json" type="application/json">, direct object
+// literals (`window._preloads = {...};`), and Substack's string-wrapped form
+// (`window._preloads = JSON.parse("...");`).
 func (e *SubstackExtractor) parsePreloads() {
 	doc := e.GetDocument()
+	if raw := strings.TrimSpace(doc.Find("script#preloads-json").First().Text()); raw != "" {
+		var preloads substackPreloads
+		if err := json.Unmarshal([]byte(raw), &preloads); err == nil {
+			if post := preloads.resolvedPost(); post != nil {
+				e.postData = *post
+			}
+			e.hasPreloads = true
+			return
+		}
+	}
+
 	doc.Find("script").EachWithBreak(func(_ int, s *goquery.Selection) bool {
 		text := s.Text()
 		idx := strings.Index(text, "window._preloads")
@@ -168,7 +195,9 @@ func (e *SubstackExtractor) parsePreloads() {
 
 		var preloads substackPreloads
 		if err := json.Unmarshal([]byte(jsonPayload), &preloads); err == nil {
-			e.postData = preloads.Post
+			if post := preloads.resolvedPost(); post != nil {
+				e.postData = *post
+			}
 			e.hasPreloads = true
 			return false
 		}
@@ -180,8 +209,8 @@ func (e *SubstackExtractor) parsePreloads() {
 // side of a `window._preloads = ...` assignment, handling both `JSON.parse("...")`
 // and raw `{...}` object literals followed by arbitrary trailing JS.
 func extractSubstackPreloadsJSON(rhs string) (string, bool) {
-	if strings.HasPrefix(rhs, "JSON.parse(") {
-		inner := strings.TrimSpace(strings.TrimPrefix(rhs, "JSON.parse("))
+	if after, ok := strings.CutPrefix(rhs, "JSON.parse("); ok {
+		inner := strings.TrimSpace(after)
 		if len(inner) == 0 || inner[0] != '"' {
 			return "", false
 		}

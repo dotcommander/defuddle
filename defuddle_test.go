@@ -432,8 +432,8 @@ func TestDefaultOptions(t *testing.T) {
 		{
 			name: "Instance options should override defaults",
 			instanceOptions: &Options{
-				RemoveExactSelectors:   PtrBool(false),
-				RemovePartialSelectors: PtrBool(false),
+				RemoveExactSelectors:   new(false),
+				RemovePartialSelectors: new(false),
 				Debug:                  true,
 				URL:                    "https://example.com",
 			},
@@ -446,14 +446,14 @@ func TestDefaultOptions(t *testing.T) {
 		{
 			name: "Override options should take precedence",
 			instanceOptions: &Options{
-				RemoveExactSelectors:   PtrBool(false),
-				RemovePartialSelectors: PtrBool(false),
+				RemoveExactSelectors:   new(false),
+				RemovePartialSelectors: new(false),
 				Debug:                  true,
 				URL:                    "https://instance.com",
 			},
 			overrideOptions: &Options{
-				RemoveExactSelectors:   PtrBool(true),
-				RemovePartialSelectors: PtrBool(true),
+				RemoveExactSelectors:   new(true),
+				RemovePartialSelectors: new(true),
 				URL:                    "https://override.com",
 			},
 			expectedExact:   true,                   // From override
@@ -464,13 +464,13 @@ func TestDefaultOptions(t *testing.T) {
 		{
 			name: "Partial override preserves unset fields (TypeScript parity)",
 			instanceOptions: &Options{
-				RemoveExactSelectors:   PtrBool(false),
-				RemovePartialSelectors: PtrBool(false),
+				RemoveExactSelectors:   new(false),
+				RemovePartialSelectors: new(false),
 				Debug:                  true,
 				URL:                    "https://instance.com",
 			},
 			overrideOptions: &Options{
-				RemovePartialSelectors: PtrBool(false), // Only override one boolean
+				RemovePartialSelectors: new(false), // Only override one boolean
 			},
 			expectedExact:   false,                  // From instance (override nil = not set)
 			expectedPartial: false,                  // From override
@@ -526,15 +526,15 @@ func TestTypescriptCompatibility(t *testing.T) {
 
 	defuddle := &Defuddle{
 		options: &Options{
-			RemoveExactSelectors:   PtrBool(true),
-			RemovePartialSelectors: PtrBool(true),
+			RemoveExactSelectors:   new(true),
+			RemovePartialSelectors: new(true),
 			Debug:                  true,
 		},
 	}
 
 	// Retry scenario: only disable partial selectors
 	retryOptions := &Options{
-		RemovePartialSelectors: PtrBool(false),
+		RemovePartialSelectors: new(false),
 	}
 
 	merged := defuddle.mergeOptions(retryOptions)

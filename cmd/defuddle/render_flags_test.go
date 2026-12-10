@@ -145,6 +145,56 @@ func TestBuildRenderConfigPropagatesProxyAndHeaders(t *testing.T) {
 	assert.Equal(t, "FetchUA/1.0", headers.Get("User-Agent"), "caller headers must not be mutated")
 }
 
+func TestBuildRenderConfigMovesUserAgentOutOfHeaders(t *testing.T) {
+	t.Parallel()
+
+	t.Run("fetch User-Agent header only", func(t *testing.T) {
+		t.Parallel()
+
+		headers := http.Header{
+			"User-Agent": []string{"FetchUA/1.0"},
+		}
+		cfg := buildRenderConfig(&ParseOptions{}, headers)
+		assert.Equal(t, "FetchUA/1.0", cfg.UserAgent)
+		assert.Nil(t, cfg.Headers)
+		assert.Equal(t, "FetchUA/1.0", headers.Get("User-Agent"), "caller headers must not be mutated")
+	})
+
+	t.Run("opts.UserAgent without headers or RenderUA", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := buildRenderConfig(&ParseOptions{UserAgent: "FlagUA/1.0"}, nil)
+		assert.Equal(t, "FlagUA/1.0", cfg.UserAgent)
+		assert.Nil(t, cfg.Headers)
+	})
+
+	t.Run("fetch User-Agent header with opts.UserAgent", func(t *testing.T) {
+		t.Parallel()
+
+		headers := http.Header{
+			"User-Agent": []string{"FetchUA/1.0"},
+		}
+		cfg := buildRenderConfig(&ParseOptions{UserAgent: "FlagUA/1.0"}, headers)
+		assert.Equal(t, "FetchUA/1.0", cfg.UserAgent)
+		assert.Nil(t, cfg.Headers)
+		assert.Equal(t, "FetchUA/1.0", headers.Get("User-Agent"), "caller headers must not be mutated")
+	})
+}
+
+func TestBuildRenderConfigKeepsOtherHeadersWithFetchUserAgent(t *testing.T) {
+	t.Parallel()
+
+	headers := http.Header{
+		"Authorization": []string{"Bearer tok"},
+		"User-Agent":    []string{"FetchUA/1.0"},
+	}
+	cfg := buildRenderConfig(&ParseOptions{}, headers)
+	assert.Equal(t, "FetchUA/1.0", cfg.UserAgent)
+	assert.Equal(t, http.Header{"Authorization": []string{"Bearer tok"}}, cfg.Headers)
+	assert.Empty(t, cfg.Headers.Get("User-Agent"))
+	assert.Equal(t, "FetchUA/1.0", headers.Get("User-Agent"), "caller headers must not be mutated")
+}
+
 func TestPropertyContentMarkdownEnablesMarkdown(t *testing.T) {
 	opts := &ParseOptions{
 		Source:   writeFixture(t),

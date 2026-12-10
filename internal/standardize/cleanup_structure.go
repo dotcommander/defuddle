@@ -83,7 +83,7 @@ func isConsecutiveBr(br, lastBr *html.Node) bool {
 
 // hasCalloutClass checks if a class attribute value contains a callout class (callout or callout-*).
 func hasCalloutClass(classValue string) bool {
-	for _, c := range strings.Fields(classValue) {
+	for c := range strings.FieldsSeq(classValue) {
 		if c == "callout" || strings.HasPrefix(c, "callout-") {
 			return true
 		}

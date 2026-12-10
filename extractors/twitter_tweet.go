@@ -2,7 +2,10 @@ package extractors
 
 import (
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 )
@@ -13,7 +16,7 @@ func (t *TwitterExtractor) extractTweet(tweet *goquery.Selection) string {
 	}
 
 	// Get tweet text
-	tweetText := tweet.Find(`[data-testid="tweetText"]`).First()
+	tweetText := findTweetTextElement(tweet)
 	tweetHTML, _ := tweetText.Html()
 	formattedText := t.formatTweetText(tweetHTML)
 
@@ -120,7 +123,7 @@ func (t *TwitterExtractor) extractUserInfo(tweet *goquery.Selection) UserInfo {
 
 	nameElement := tweet.Find(`[data-testid="User-Name"]`).First()
 	if nameElement.Length() == 0 {
-		return userInfo
+		return t.extractRedesignUserInfo(tweet)
 	}
 
 	// Try to get name and handle from links first (main tweet structure)
@@ -152,10 +155,11 @@ func (t *TwitterExtractor) extractUserInfo(tweet *goquery.Selection) UserInfo {
 // tweetTimestampInfo returns the date (YYYY-MM-DD) and permalink from a tweet's
 // time element, or empty strings when either is absent.
 func tweetTimestampInfo(tweet *goquery.Selection) (date, permalink string) {
-	timestamp := tweet.Find("time").First()
-	if timestamp.Length() == 0 {
+	times := ownElements(tweet, "time")
+	if len(times) == 0 {
 		return "", ""
 	}
+	timestamp := times[0]
 	if datetime, exists := timestamp.Attr("datetime"); exists && len(datetime) >= 10 {
 		date = datetime[:10] // YYYY-MM-DD format
 	}
@@ -165,4 +169,84 @@ func tweetTimestampInfo(tweet *goquery.Selection) (date, permalink string) {
 		}
 	}
 	return date, permalink
+}
+
+// extractRedesignUserInfo extracts user info from redesigned X tweets that lack
+// [data-testid="User-Name"] attributes.
+func (t *TwitterExtractor) extractRedesignUserInfo(tweet *goquery.Selection) UserInfo {
+	handle, id, statusHref, ok := findTweetStatusLink(tweet)
+	if !ok {
+		return UserInfo{}
+	}
+
+	info := UserInfo{
+		Handle: "@" + handle,
+	}
+
+	targetPath := "/" + handle
+	for _, a := range ownElements(tweet, "a[href]") {
+		raw := strings.TrimSpace(a.AttrOr("href", ""))
+		if raw == "" {
+			continue
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		if strings.EqualFold(strings.TrimRight(parsed.Path, "/"), targetPath) {
+			text := strings.TrimSpace(a.Text())
+			if text != "" && !strings.HasPrefix(text, "@") {
+				info.FullName = text
+				break
+			}
+		}
+	}
+
+	date, permalink := tweetTimestampInfo(tweet)
+	if date == "" {
+		date = snowflakeDate(id)
+	}
+	if permalink == "" {
+		permalink = statusHref
+	}
+	info.Date = date
+	info.Permalink = t.resolveTweetPermalink(permalink)
+
+	return info
+}
+
+func (t *TwitterExtractor) resolveTweetPermalink(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
+		return raw
+	}
+	baseStr := t.url
+	if baseParsed, err := url.Parse(baseStr); err != nil || baseParsed.Host == "" {
+		baseStr = "https://x.com"
+	}
+	base, err := url.Parse(baseStr)
+	if err != nil {
+		return raw
+	}
+	ref, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return base.ResolveReference(ref).String()
+}
+
+// snowflakeDate derives the UTC YYYY-MM-DD date from a Twitter/X Snowflake ID.
+func snowflakeDate(id string) string {
+	if len(id) < 15 {
+		return ""
+	}
+	val, err := strconv.ParseUint(id, 10, 64)
+	if err != nil {
+		return ""
+	}
+	ms := int64((val >> 22) + 1288834974657)
+	return time.UnixMilli(ms).UTC().Format("2006-01-02")
 }

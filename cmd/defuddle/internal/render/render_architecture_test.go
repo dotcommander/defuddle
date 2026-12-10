@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/dotcommander/defuddle"
 )
@@ -48,6 +49,61 @@ func TestScopedHeadersEveryOrigin(t *testing.T) {
 				t.Fatal(values)
 			}
 		})
+	}
+}
+
+func TestScopedHeadersIDNOrigins(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		source  string
+		target  string
+		allowed bool
+	}{
+		{
+			name:    "greek final vs medial sigma denied",
+			source:  "https://βόλος.example/start",
+			target:  "https://βόλοσ.example/next",
+			allowed: false,
+		},
+		{
+			name:    "unicode to punycode allowed",
+			source:  "https://bücher.example/start",
+			target:  "https://xn--bcher-kva.example/next",
+			allowed: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, err := parseOrigin(tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := scopedHeaders(source, tc.target, network.Headers{"Accept": "text/html"}, http.Header{"Authorization": {"Bearer secret"}})
+			values := make(http.Header)
+			for _, header := range got {
+				values.Set(header.Name, header.Value)
+			}
+			if values.Get("Accept") != "text/html" {
+				t.Fatal(values)
+			}
+			if tc.allowed && values.Get("Authorization") != "Bearer secret" {
+				t.Fatalf("expected Authorization header, got %v", values)
+			}
+			if !tc.allowed && values.Get("Authorization") != "" {
+				t.Fatalf("leaked Authorization header: %v", values)
+			}
+		})
+	}
+}
+
+func TestFrameURL(t *testing.T) {
+	if got := frameURL(nil); got != "" {
+		t.Fatalf("frameURL(nil) = %q, want empty", got)
+	}
+	if got := frameURL(&cdp.Frame{URL: "https://example.com/path"}); got != "https://example.com/path" {
+		t.Fatalf("frameURL without fragment = %q", got)
+	}
+	if got := frameURL(&cdp.Frame{URL: "https://example.com/path", URLFragment: "#section"}); got != "https://example.com/path#section" {
+		t.Fatalf("frameURL with fragment = %q", got)
 	}
 }
 
@@ -142,9 +198,12 @@ func TestRenderBrowserScopesHeadersAcrossRedirectsAndSubrequests(t *testing.T) {
 	defer source.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	_, err := RenderHTML(ctx, source.URL+"/start", Config{ChromePath: chrome, Headers: http.Header{"Authorization": {"Bearer private"}, "X-Secret": {"private"}, "Cookie": {"secret=private"}}, Wait: WaitIdle, IdleDelay: 100 * time.Millisecond})
+	doc, err := RenderHTML(ctx, source.URL+"/start", Config{ChromePath: chrome, Headers: http.Header{"Authorization": {"Bearer private"}, "X-Secret": {"private"}, "Cookie": {"secret=private"}}, Wait: WaitIdle, IdleDelay: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if doc.URL != source.URL+"/final" {
+		t.Fatalf("doc.URL = %q, want %q", doc.URL, source.URL+"/final")
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -188,9 +247,9 @@ func TestRenderBrowserNetworkIdleWaitsForAsyncFetch(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	html, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome, Wait: WaitIdle, IdleDelay: 150 * time.Millisecond})
-	if err != nil || !strings.Contains(html, "<body>hydrated</body>") {
-		t.Fatalf("html=%q err=%v", html, err)
+	doc, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome, Wait: WaitIdle, IdleDelay: 150 * time.Millisecond})
+	if err != nil || !strings.Contains(doc.HTML, "<body>hydrated</body>") {
+		t.Fatalf("doc=%+v err=%v", doc, err)
 	}
 }
 
@@ -203,18 +262,18 @@ func TestRenderBrowserUTF8CapBeforeSnapshotTransfer(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	html, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome})
+	doc, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, limit := range []int{len(html), len(html) - 1} {
+	for _, limit := range []int{len(doc.HTML), len(doc.HTML) - 1} {
 		got, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome, MaxHTMLBytes: limit})
-		if limit == len(html) {
-			if err != nil || got != html {
-				t.Fatalf("exact cap: html=%q err=%v", got, err)
+		if limit == len(doc.HTML) {
+			if err != nil || got.HTML != doc.HTML {
+				t.Fatalf("exact cap: doc=%+v err=%v", got, err)
 			}
-		} else if got != "" || !errors.Is(err, defuddle.ErrTooLarge) {
-			t.Fatalf("over cap: html=%q err=%v", got, err)
+		} else if got != (Document{}) || !errors.Is(err, defuddle.ErrTooLarge) {
+			t.Fatalf("over cap: doc=%+v err=%v", got, err)
 		}
 	}
 }
@@ -231,9 +290,9 @@ func TestRenderBrowserNetworkIdleHonorsDeadline(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	html, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome, Wait: WaitIdle, IdleDelay: 100 * time.Millisecond})
-	if html != "" || !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, defuddle.ErrTimeout) {
-		t.Fatalf("html=%q err=%v", html, err)
+	doc, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome, Wait: WaitIdle, IdleDelay: 100 * time.Millisecond})
+	if doc != (Document{}) || !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, defuddle.ErrTimeout) {
+		t.Fatalf("doc=%+v err=%v", doc, err)
 	}
 }
 
@@ -253,12 +312,12 @@ const p = document.createElement('p'); p.textContent = 'é😀'.repeat(10000); d
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	html, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome, MaxHTMLBytes: 1024})
-	if html != "" || !errors.Is(err, defuddle.ErrTooLarge) {
-		t.Fatalf("tampered size: html=%q err=%v", html, err)
+	doc, err := RenderHTML(ctx, server.URL, Config{ChromePath: chrome, MaxHTMLBytes: 1024})
+	if doc != (Document{}) || !errors.Is(err, defuddle.ErrTooLarge) {
+		t.Fatalf("tampered size: doc=%+v err=%v", doc, err)
 	}
-	html, err = RenderHTML(ctx, server.URL, Config{ChromePath: chrome})
-	if err != nil || !strings.Contains(html, strings.Repeat("é😀", 10000)) {
-		t.Fatalf("tampered snapshot: bytes=%d err=%v", len(html), err)
+	doc, err = RenderHTML(ctx, server.URL, Config{ChromePath: chrome})
+	if err != nil || !strings.Contains(doc.HTML, strings.Repeat("é😀", 10000)) {
+		t.Fatalf("tampered snapshot: bytes=%d err=%v", len(doc.HTML), err)
 	}
 }

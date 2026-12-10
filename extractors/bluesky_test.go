@@ -223,3 +223,36 @@ func TestBlueskyExtractor_RegistryEntry(t *testing.T) {
 	require.NotNil(t, ext)
 	assert.Equal(t, "BlueskyExtractor", ext.Name())
 }
+
+func TestBlueskyExtractor_EmptyHandlesNotMerged(t *testing.T) {
+	t.Parallel()
+
+	html := `<html><body>
+  <div data-testid="postThreadScreen">
+    <div data-testid="postThreadItem-by-">
+      <div></div>
+      <div data-word-wrap="1">Main post with missing handle.</div>
+    </div>
+    <div data-testid="postThreadItem-by-">
+      <div></div>
+      <div data-word-wrap="1">Reply with missing handle.</div>
+    </div>
+  </div>
+</body></html>`
+
+	doc := parseBlueskyDoc(t, html)
+	ext := NewBlueskyExtractor(doc, "https://bsky.app/profile/unknown/post/abc", nil)
+	require.True(t, ext.CanExtract())
+
+	result := ext.Extract()
+	require.NotNil(t, result)
+
+	commentsIdx := strings.Index(result.ContentHTML, `class="comments"`)
+	require.Greater(t, commentsIdx, 0, "reply with empty handle should be in comments section")
+
+	beforeComments := result.ContentHTML[:commentsIdx]
+	afterComments := result.ContentHTML[commentsIdx:]
+	assert.Contains(t, beforeComments, "Main post with missing handle.")
+	assert.NotContains(t, beforeComments, "Reply with missing handle.")
+	assert.Contains(t, afterComments, "Reply with missing handle.")
+}

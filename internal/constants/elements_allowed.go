@@ -1,10 +1,5 @@
 package constants
 
-import (
-	"maps"
-	"slices"
-)
-
 // AllowedEmptyElements are elements that are allowed to be empty
 // These are not removed even if they have no content
 // JavaScript original code:
@@ -165,18 +160,4 @@ func IsAllowedAttribute(attrName string) bool {
 // IsAllowedAttributeDebug checks if an attribute is allowed in debug mode
 func IsAllowedAttributeDebug(attrName string) bool {
 	return AllowedAttributesDebug[attrName]
-}
-
-// GetInlineElements returns a sorted slice of inline element names.
-func GetInlineElements() []string {
-	s := slices.Collect(maps.Keys(InlineElements))
-	slices.Sort(s)
-	return s
-}
-
-// GetAllowedEmptyElements returns a sorted slice of allowed empty element names.
-func GetAllowedEmptyElements() []string {
-	s := slices.Collect(maps.Keys(AllowedEmptyElements))
-	slices.Sort(s)
-	return s
 }

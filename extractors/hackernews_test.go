@@ -514,3 +514,73 @@ func TestHackerNewsExtractor_CreateDescription_CommentPage(t *testing.T) {
 	desc := ext.createDescription()
 	assert.Equal(t, "Comment by carol on Hacker News", desc)
 }
+
+func TestHackerNewsExtractor_UserHrefWithoutHnuserClass(t *testing.T) {
+	t.Parallel()
+	html := `<html><head><title>Current HN | Hacker News</title></head>
+<body>
+<table id="hnmain">
+<tr><td>
+  <table class="fatitem">
+    <tr class="athing" id="12345">
+      <td class="title">
+        <span class="titleline">
+          <a href="https://example.com/current-hn">Current HN Post</a>
+        </span>
+      </td>
+    </tr>
+    <tr>
+      <td class="subtext">
+        <span class="score">10 points</span> by
+        <a href="user?id=postauthor">postauthor</a>
+        <span class="age" title="2026-01-01T10:00:00">1 hour ago</span>
+      </td>
+    </tr>
+  </table>
+</td></tr>
+<tr class="comtr" id="100001">
+  <td>
+    <table>
+      <tr>
+        <td class="ind"><img width="0"></td>
+        <td class="comhead">
+          <a href="user?id=alice">alice</a>
+          <span class="age" title="2026-01-01T11:00:00">30 minutes ago</span>
+        </td>
+      </tr>
+      <tr>
+        <td class="commtext c00">Comment without hnuser class.</td>
+      </tr>
+    </table>
+  </td>
+</tr>
+<tr class="comtr" id="100002">
+  <td>
+    <table>
+      <tr>
+        <td class="ind"><img width="40"></td>
+        <td class="comhead">
+          <a href="user?id=bob">bob</a>
+          <span class="age" title="2026-01-01T11:30:00">15 minutes ago</span>
+        </td>
+      </tr>
+      <tr>
+        <td class="commtext c00">Reply without hnuser class.</td>
+      </tr>
+    </table>
+  </td>
+</tr>
+</table>
+</body></html>`
+
+	doc := newTestDoc(t, html)
+	ext := NewHackerNewsExtractor(doc, "https://news.ycombinator.com/item?id=12345", nil)
+
+	result := ext.Extract()
+	require.NotNil(t, result)
+
+	assert.Equal(t, "postauthor", result.Variables["author"])
+	assert.Equal(t, "postauthor", result.ExtractedContent["postAuthor"])
+	assert.Contains(t, result.ContentHTML, "<strong>alice</strong>")
+	assert.Contains(t, result.ContentHTML, "<strong>bob</strong>")
+}

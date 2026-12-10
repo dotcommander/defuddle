@@ -115,6 +115,11 @@ func isPermalinkAnchor(link *goquery.Selection) bool {
 		return false
 	}
 	href := link.AttrOr("href", "")
+	if sup := link.Closest("sup"); sup.Length() > 0 {
+		if strings.HasPrefix(sup.AttrOr("id", ""), "fnref:") || strings.HasPrefix(href, "#fn:") {
+			return false
+		}
+	}
 	title := strings.ToLower(link.AttrOr("title", ""))
 	className := strings.ToLower(link.AttrOr("class", ""))
 	text := strings.TrimSpace(link.Text())
@@ -169,7 +174,8 @@ func removeEdgeHRs(node *html.Node, edge, step func(*html.Node) *html.Node) {
 	}
 }
 
-// wrapPreformattedCode wraps <code> elements with white-space:pre style
+// wrapPreformattedCode wraps <code> elements with white-space:pre style,
+// or standalone multi-line/br-containing <code> elements outside table cells,
 // in <pre> elements if they aren't already inside one.
 func wrapPreformattedCode(element *goquery.Selection) {
 	element.Find("code").Each(func(_ int, code *goquery.Selection) {
@@ -177,16 +183,34 @@ func wrapPreformattedCode(element *goquery.Selection) {
 		if code.Closest("pre").Length() > 0 {
 			return
 		}
-		style := code.AttrOr("style", "")
-		if !whiteSpacePreRe.MatchString(style) {
-			return
-		}
-		// Wrap in <pre>
 		codeNode := code.Get(0)
 		parent := codeNode.Parent
 		if parent == nil {
 			return
 		}
+
+		style := code.AttrOr("style", "")
+		hasWhiteSpacePre := whiteSpacePreRe.MatchString(style)
+		hasBr := code.Find("br").Length() > 0
+		hasNewline := strings.Contains(code.Text(), "\n")
+
+		if !hasWhiteSpacePre {
+			if !hasBr && !hasNewline {
+				return
+			}
+			if code.Closest("td, th").Length() > 0 {
+				return
+			}
+			if strings.TrimSpace(code.Parent().Text()) != strings.TrimSpace(code.Text()) {
+				return
+			}
+		}
+
+		if hasBr {
+			replaceBrWithNewlines(codeNode)
+		}
+
+		// Wrap in <pre>
 		pre := &html.Node{
 			Type: html.ElementNode,
 			Data: "pre",
@@ -195,4 +219,21 @@ func wrapPreformattedCode(element *goquery.Selection) {
 		parent.RemoveChild(codeNode)
 		pre.AppendChild(codeNode)
 	})
+}
+
+func replaceBrWithNewlines(node *html.Node) {
+	var next *html.Node
+	for c := node.FirstChild; c != nil; c = next {
+		next = c.NextSibling
+		if c.Type == html.ElementNode && strings.EqualFold(c.Data, "br") {
+			nl := &html.Node{
+				Type: html.TextNode,
+				Data: "\n",
+			}
+			node.InsertBefore(nl, c)
+			node.RemoveChild(c)
+			continue
+		}
+		replaceBrWithNewlines(c)
+	}
 }

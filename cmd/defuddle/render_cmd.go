@@ -12,27 +12,41 @@ import (
 // render-timeout context (independent of the fetch --timeout). Shared by the
 // explicit --render path (renderAndParse) and the auto path (autoRenderAndParse)
 // so the two never drift.
-func renderToHTML(ctx context.Context, opts *ParseOptions, headers http.Header) (string, error) {
+func renderToHTML(ctx context.Context, opts *ParseOptions, headers http.Header) (fetchedDocument, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return fetchedDocument{}, err
 	}
 	renderCtx, cancel := buildContext(ctx, opts.RenderTimeout)
 	defer cancel()
-	return render.RenderHTML(renderCtx, opts.Source, buildRenderConfig(opts, headers))
+	doc, err := render.RenderHTML(renderCtx, opts.Source, buildRenderConfig(opts, headers))
+	if err != nil {
+		return fetchedDocument{}, err
+	}
+	return fetchedDocument{HTML: doc.HTML, URL: doc.URL}, nil
 }
 
 // buildRenderConfig maps ParseOptions render flags and parsed fetch headers into a render.Config.
 func buildRenderConfig(opts *ParseOptions, headers http.Header) render.Config {
+	userAgent := opts.RenderUA
 	var extraHeaders http.Header
 	if len(headers) > 0 {
 		extraHeaders = headers.Clone()
-		if opts.RenderUA != "" {
-			extraHeaders.Del("User-Agent")
+		if userAgent == "" {
+			userAgent = extraHeaders.Get("User-Agent")
 		}
+		// Always drop User-Agent from custom headers so scopedHeaders never strips
+		// Chrome's own User-Agent on cross-origin subrequests.
+		extraHeaders.Del("User-Agent")
+		if len(extraHeaders) == 0 {
+			extraHeaders = nil
+		}
+	}
+	if userAgent == "" && opts.UserAgent != "" {
+		userAgent = opts.UserAgent
 	}
 	return render.Config{
 		ChromePath:      opts.ChromePath,
-		UserAgent:       opts.RenderUA,
+		UserAgent:       userAgent,
 		Proxy:           opts.Proxy,
 		Headers:         extraHeaders,
 		Wait:            render.WaitStrategy(opts.RenderWait),
@@ -58,12 +72,16 @@ func effectiveAutoRenderOpts(opts *ParseOptions) *ParseOptions {
 // into the UNCHANGED library entrypoint defuddle.ParseFromString. The render
 // deadline comes from opts.RenderTimeout, independent of the fetch --timeout.
 func renderAndParse(ctx context.Context, opts *ParseOptions, defuddleOpts *defuddle.Options) (*defuddle.Result, error) {
-	html, err := renderToHTML(ctx, opts, defuddleOpts.Headers)
+	rendered, err := renderToHTML(ctx, opts, defuddleOpts.Headers)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return defuddle.ParseFromString(ctx, html, defuddleOpts)
+	parseOptions := *defuddleOpts
+	if rendered.URL != "" {
+		parseOptions.URL = rendered.URL
+	}
+	return defuddle.ParseFromString(ctx, rendered.HTML, &parseOptions)
 }

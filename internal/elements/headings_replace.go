@@ -21,41 +21,43 @@ import (
 //
 // // Set the clean text content
 // newHeading.textContent = textContent;
-// replaceHeadingContent replaces heading content while preserving structure
-func (p *HeadingProcessor) replaceHeadingContent(s *goquery.Selection, textContent string, _ *HeadingProcessingOptions) {
-	tagName := goquery.NodeName(s)
-
-	// Build new heading HTML matching TS: iterate element's attributes,
-	// keep those in ALLOWED_ATTRIBUTES (does NOT include class or id).
-	var headingHTML strings.Builder
-	headingHTML.WriteString("<")
-	headingHTML.WriteString(tagName)
+// buildHeadingOpenTag builds the opening heading tag with allowed attributes copied from s.
+func (p *HeadingProcessor) buildHeadingOpenTag(s *goquery.Selection, tagName string) string {
+	var b strings.Builder
+	b.WriteString("<")
+	b.WriteString(tagName)
 
 	if node := s.Get(0); node != nil {
 		for _, attr := range node.Attr {
 			if constants.IsAllowedAttribute(strings.ToLower(attr.Key)) {
-				headingHTML.WriteString(" ")
-				headingHTML.WriteString(attr.Key)
-				headingHTML.WriteString("=\"")
-				escapedValue := strings.ReplaceAll(attr.Val, "\"", "&quot;")
-				headingHTML.WriteString(escapedValue)
-				headingHTML.WriteString("\"")
+				b.WriteString(" ")
+				b.WriteString(attr.Key)
+				b.WriteString(`="`)
+				b.WriteString(strings.ReplaceAll(attr.Val, `"`, "&quot;"))
+				b.WriteString(`"`)
 			}
 		}
 	}
 
-	headingHTML.WriteString(">")
+	b.WriteString(">")
+	return b.String()
+}
+
+// replaceHeadingContent replaces heading content while preserving structure
+func (p *HeadingProcessor) replaceHeadingContent(s *goquery.Selection, textContent string, _ *HeadingProcessingOptions) {
 	// Escape text content
 	escapedContent := strings.ReplaceAll(textContent, "&", "&amp;")
 	escapedContent = strings.ReplaceAll(escapedContent, "<", "&lt;")
 	escapedContent = strings.ReplaceAll(escapedContent, ">", "&gt;")
-	headingHTML.WriteString(escapedContent)
-	headingHTML.WriteString("</")
-	headingHTML.WriteString(tagName)
-	headingHTML.WriteString(">")
+	p.replaceHeadingWithHTML(s, escapedContent)
+}
 
-	// Replace original heading
-	s.ReplaceWithHtml(headingHTML.String())
+// replaceHeadingWithHTML replaces heading content with cleaned inner HTML while
+// preserving allowed attributes on the heading element.
+func (p *HeadingProcessor) replaceHeadingWithHTML(s *goquery.Selection, innerHTML string) {
+	tagName := goquery.NodeName(s)
+	headingHTML := p.buildHeadingOpenTag(s, tagName) + innerHTML + "</" + tagName + ">"
+	s.ReplaceWithHtml(headingHTML)
 }
 
 // ProcessHeadings processes all headings in the document (public interface)

@@ -68,18 +68,18 @@ type Options struct {
 	ContentSelector string `json:"contentSelector,omitempty"`
 
 	// Element processing options
-	ProcessCode      bool                                 `json:"processCode,omitempty"`
-	ProcessImages    bool                                 `json:"processImages,omitempty"`
-	ProcessHeadings  bool                                 `json:"processHeadings,omitempty"`
-	ProcessMath      bool                                 `json:"processMath,omitempty"`
-	ProcessFootnotes bool                                 `json:"processFootnotes,omitempty"`
-	ProcessRoles     bool                                 `json:"processRoles,omitempty"`
-	CodeOptions      *elements.CodeBlockProcessingOptions `json:"codeOptions,omitempty"`
-	ImageOptions     *elements.ImageProcessingOptions     `json:"imageOptions,omitempty"`
-	HeadingOptions   *elements.HeadingProcessingOptions   `json:"headingOptions,omitempty"`
-	MathOptions      *elements.MathProcessingOptions      `json:"mathOptions,omitempty"`
-	FootnoteOptions  *elements.FootnoteProcessingOptions  `json:"footnoteOptions,omitempty"`
-	RoleOptions      *elements.RoleProcessingOptions      `json:"roleOptions,omitempty"`
+	ProcessCode      bool                        `json:"processCode,omitempty"`
+	ProcessImages    bool                        `json:"processImages,omitempty"`
+	ProcessHeadings  bool                        `json:"processHeadings,omitempty"`
+	ProcessMath      bool                        `json:"processMath,omitempty"`
+	ProcessFootnotes bool                        `json:"processFootnotes,omitempty"`
+	ProcessRoles     bool                        `json:"processRoles,omitempty"`
+	CodeOptions      *CodeBlockProcessingOptions `json:"codeOptions,omitempty"`
+	ImageOptions     *ImageProcessingOptions     `json:"imageOptions,omitempty"`
+	HeadingOptions   *HeadingProcessingOptions   `json:"headingOptions,omitempty"`
+	MathOptions      *MathProcessingOptions      `json:"mathOptions,omitempty"`
+	FootnoteOptions  *FootnoteProcessingOptions  `json:"footnoteOptions,omitempty"`
+	RoleOptions      *RoleProcessingOptions      `json:"roleOptions,omitempty"`
 
 	// Client is a custom HTTP client for fetching URLs.
 	// If nil, a default client with standard User-Agent and 30s timeout is created.
@@ -93,6 +93,38 @@ type Options struct {
 	// Defaults to 5 if zero.
 	MaxConcurrency int `json:"maxConcurrency,omitempty"`
 }
+
+// CodeBlockProcessingOptions configures code block standardization.
+// This is an alias to the internal elements.CodeBlockProcessingOptions type.
+type CodeBlockProcessingOptions = elements.CodeBlockProcessingOptions
+
+// ImageProcessingOptions configures image standardization.
+// This is an alias to the internal elements.ImageProcessingOptions type.
+type ImageProcessingOptions = elements.ImageProcessingOptions
+
+// HeadingProcessingOptions configures heading standardization.
+// This is an alias to the internal elements.HeadingProcessingOptions type.
+type HeadingProcessingOptions = elements.HeadingProcessingOptions
+
+// MathProcessingOptions configures math element standardization.
+// This is an alias to the internal elements.MathProcessingOptions type.
+type MathProcessingOptions = elements.MathProcessingOptions
+
+// FootnoteProcessingOptions configures footnote standardization.
+// This is an alias to the internal elements.FootnoteProcessingOptions type.
+type FootnoteProcessingOptions = elements.FootnoteProcessingOptions
+
+// RoleProcessingOptions configures ARIA role standardization.
+// This is an alias to the internal elements.RoleProcessingOptions type.
+type RoleProcessingOptions = elements.RoleProcessingOptions
+
+// DebugInfo contains detailed debugging information collected during parsing.
+// This is an alias to the internal debug.Info type.
+type DebugInfo = debug.Info
+
+// DebugProcessingStep represents a step in the content processing pipeline.
+// This is an alias to the internal debug.ProcessingStep type.
+type DebugProcessingStep = debug.ProcessingStep
 
 // Metadata represents extracted metadata from a document
 // This is an alias to the internal metadata.Metadata type
@@ -125,7 +157,7 @@ type Result struct {
 	ExtractorType   *string           `json:"extractorType,omitempty"`
 	Variables       map[string]string `json:"variables,omitempty"`
 	MetaTags        []MetaTag         `json:"metaTags,omitempty"`
-	DebugInfo       *debug.Info       `json:"debugInfo,omitempty"`
+	DebugInfo       *DebugInfo        `json:"debugInfo,omitempty"`
 }
 
 func (o *Options) wantsMarkdown() bool {
@@ -134,7 +166,9 @@ func (o *Options) wantsMarkdown() bool {
 
 // PtrBool returns a pointer to the given bool value.
 // Use this to explicitly set *bool fields in Options (e.g., PtrBool(false) to disable defaults).
-func PtrBool(v bool) *bool { return &v }
+//
+//go:fix inline
+func PtrBool(v bool) *bool { return new(v) }
 
 // BoolDefault returns the value pointed to by b, or defaultVal if b is nil.
 func BoolDefault(b *bool, defaultVal bool) bool {

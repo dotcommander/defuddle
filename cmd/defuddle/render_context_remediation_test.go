@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dotcommander/defuddle"
+	"github.com/dotcommander/defuddle/cmd/defuddle/internal/render"
 )
 
 const remediationShell = `<!doctype html><html><head><title>App</title></head><body><div id="root"></div><noscript>You need to enable JavaScript to run this app.</noscript><script src="/main.js"></script></body></html>`
@@ -59,13 +60,17 @@ func TestCLIStageContextsAreIndependent(t *testing.T) {
 }
 
 func TestCLIAutoRenderFallbackAndRenderedBase(t *testing.T) {
+	renderedHTML := `<html><body><article><p>` + strings.Repeat("Detailed readable prose. ", 30) + `<a href="child">Child link</a></p></article></body></html>`
 	for _, tc := range []struct {
-		name      string
-		renderErr error
+		name        string
+		renderedURL string
+		renderErr   error
+		wantLink    string
 	}{
-		{"cap", defuddle.ErrTooLarge},
-		{"deadline", errors.Join(defuddle.ErrTimeout, context.DeadlineExceeded)},
-		{"success", nil},
+		{"cap", "", defuddle.ErrTooLarge, ""},
+		{"deadline", "", errors.Join(defuddle.ErrTimeout, context.DeadlineExceeded), ""},
+		{"success with rendered URL", "https://rendered.example/app/page", nil, "https://rendered.example/app/child"},
+		{"success with empty rendered URL", "", nil, "https://source.example/child"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := &ParseOptions{Source: "https://source.example/start"}
@@ -73,19 +78,19 @@ func TestCLIAutoRenderFallbackAndRenderedBase(t *testing.T) {
 			var result *defuddle.Result
 			_, _, err := captureOutput(t, func() error {
 				var err error
-				result, err = parseAutoDocument(t.Context(), opts, buildDefuddleOptions(opts), document, func(ctx context.Context, _ *ParseOptions) (string, error) {
+				result, err = parseAutoDocument(t.Context(), opts, buildDefuddleOptions(opts), document, func(ctx context.Context, _ *ParseOptions) (fetchedDocument, error) {
 					if ctx.Err() != nil {
 						t.Fatal("render parent expired")
 					}
-					return `<html><body><article><p>` + strings.Repeat("Detailed readable prose. ", 30) + `<a href="child">Child link</a></p></article></body></html>`, tc.renderErr
+					return fetchedDocument{HTML: renderedHTML, URL: tc.renderedURL}, tc.renderErr
 				})
 				return err
 			})
 			if err != nil || result == nil {
 				t.Fatalf("err=%v", err)
 			}
-			if tc.renderErr == nil && !strings.Contains(result.Content, "https://source.example/child") {
-				t.Fatalf("rendered base: %s", result.Content)
+			if tc.renderErr == nil && !strings.Contains(result.Content, tc.wantLink) {
+				t.Fatalf("rendered base: want %q in %s", tc.wantLink, result.Content)
 			}
 			if exitCodeFor(defuddle.ErrTooLarge) != exitValidation {
 				t.Fatal("explicit cap error exit code")
@@ -94,12 +99,56 @@ func TestCLIAutoRenderFallbackAndRenderedBase(t *testing.T) {
 	}
 }
 
+func TestCLIPostRedirectBaseResolution(t *testing.T) {
+	t.Run("parseAutoDocument uses rendered post-redirect URL", func(t *testing.T) {
+		opts := &ParseOptions{Source: "https://origin.example/start", ContentSelector: "article"}
+		document := fetchedDocument{HTML: remediationShell, URL: "https://fetch-redirect.example/step1"}
+		renderedHTML := `<html><body><article><p>` + strings.Repeat("Detailed readable prose. ", 30) + `<a href="child">Child link</a></p></article></body></html>`
+		result, err := parseAutoDocument(t.Context(), opts, buildDefuddleOptions(opts), document, func(context.Context, *ParseOptions) (fetchedDocument, error) {
+			return fetchedDocument{HTML: renderedHTML, URL: "https://spa-redirect.example/final/page"}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(result.Content, "https://spa-redirect.example/final/child") {
+			t.Fatalf("expected post-redirect base resolution, got %s", result.Content)
+		}
+		if result.Domain != "spa-redirect.example" {
+			t.Fatalf("domain = %q, want spa-redirect.example", result.Domain)
+		}
+	})
+
+	t.Run("renderAndParse uses rendered post-redirect URL", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/start" {
+				http.Redirect(w, r, "/final/page", http.StatusFound)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<html><head><title>Rendered redirect</title></head><body><article><p>` + strings.Repeat("Detailed readable prose. ", 30) + `<a href="child">Child link</a></p></article></body></html>`))
+		}))
+		defer server.Close()
+
+		opts := &ParseOptions{Source: server.URL + "/start", ContentSelector: "article", RenderTimeout: 20 * time.Second}
+		result, err := renderAndParse(t.Context(), opts, buildDefuddleOptions(opts))
+		if errors.Is(err, render.ErrChromeNotFound) {
+			t.Skip("Chrome/Chromium unavailable")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(result.Content, server.URL+"/final/child") {
+			t.Fatalf("expected post-redirect base resolution, got %s", result.Content)
+		}
+	})
+}
+
 func TestCLIAutoRenderParentCancellationIsTerminal(t *testing.T) {
 	t.Parallel()
 	parent, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	opts := &ParseOptions{Source: "https://example.com"}
-	result, err := parseAutoDocument(parent, opts, buildDefuddleOptions(opts), fetchedDocument{HTML: remediationShell, URL: opts.Source}, func(context.Context, *ParseOptions) (string, error) { cancel(); return "", defuddle.ErrTooLarge })
+	result, err := parseAutoDocument(parent, opts, buildDefuddleOptions(opts), fetchedDocument{HTML: remediationShell, URL: opts.Source}, func(context.Context, *ParseOptions) (fetchedDocument, error) { cancel(); return fetchedDocument{}, defuddle.ErrTooLarge })
 	if result != nil || !errors.Is(err, context.Canceled) || errors.Is(err, defuddle.ErrTimeout) {
 		t.Fatalf("result=%v err=%v", result, err)
 	}
@@ -119,7 +168,7 @@ func TestCLIAutoRenderStaticFallbackRetainsFinalBase(t *testing.T) {
 	var result *defuddle.Result
 	_, stderr, err := captureOutput(t, func() error {
 		var err error
-		result, err = parseAutoDocument(t.Context(), opts, buildDefuddleOptions(opts), document, func(context.Context, *ParseOptions) (string, error) { return "", defuddle.ErrTooLarge })
+		result, err = parseAutoDocument(t.Context(), opts, buildDefuddleOptions(opts), document, func(context.Context, *ParseOptions) (fetchedDocument, error) { return fetchedDocument{}, defuddle.ErrTooLarge })
 		return err
 	})
 	if err != nil {
