@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/dotcommander/defuddle/extractors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -120,5 +121,65 @@ func TestExtractors(t *testing.T) {
 		if result.ExtractorType != nil && *result.ExtractorType == "twitter" {
 			assert.Contains(t, result.Content, "test tweet", "Expected tweet content to be extracted")
 		}
+	})
+}
+
+type stubRegistryExtractor struct {
+	*extractors.ExtractorBase
+}
+
+func (*stubRegistryExtractor) CanExtract() bool { return true }
+func (*stubRegistryExtractor) Name() string     { return "CustomSiteExtractor" }
+func (*stubRegistryExtractor) Extract() *extractors.ExtractorResult {
+	return &extractors.ExtractorResult{
+		Content:     "custom extracted text",
+		ContentHTML: "<p>custom extracted text</p>",
+		Variables:   map[string]string{"site": "CustomSite"},
+	}
+}
+
+func TestOptionsRegistryIsolation(t *testing.T) {
+	t.Parallel()
+
+	html := `<html><head><title>Custom Page</title></head><body><article><p>Fallback body text for generic extraction.</p></article></body></html>`
+	customURL := "https://isolated.example.test/post/1"
+
+	t.Run("custom registry extends builtins without mutating global default", func(t *testing.T) {
+		t.Parallel()
+
+		reg := extractors.NewBuiltinRegistry()
+		reg.Register(extractors.ExtractorMapping{
+			Domains: []string{"isolated.example.test"},
+			Extractor: func(doc *goquery.Document, url string, schema any) extractors.BaseExtractor {
+				return &stubRegistryExtractor{ExtractorBase: extractors.NewExtractorBase(doc, url, schema)}
+			},
+		})
+
+		res, err := ParseFromString(t.Context(), html, &Options{
+			URL:      customURL,
+			Registry: reg,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, res.ExtractorType)
+		assert.Equal(t, "customsite", *res.ExtractorType)
+		assert.Contains(t, res.Content, "custom extracted text")
+		assert.Equal(t, "CustomSite", res.Site)
+
+		// DefaultRegistry must remain unaffected.
+		defaultRes, err := ParseFromString(t.Context(), html, &Options{URL: customURL})
+		require.NoError(t, err)
+		assert.Nil(t, defaultRes.ExtractorType)
+	})
+
+	t.Run("empty registry disables builtin extractors for that call", func(t *testing.T) {
+		t.Parallel()
+
+		twitterHTML := `<html><head><title>Twitter</title></head><body><article data-testid="tweet"><div data-testid="tweetText"><span>A tweet body that is long enough for generic extraction.</span></div></article></body></html>`
+		res, err := ParseFromString(t.Context(), twitterHTML, &Options{
+			URL:      "https://twitter.com/user/status/123",
+			Registry: extractors.NewRegistry(),
+		})
+		require.NoError(t, err)
+		assert.Nil(t, res.ExtractorType)
 	})
 }

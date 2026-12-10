@@ -196,6 +196,7 @@ func TestBuildRenderConfigKeepsOtherHeadersWithFetchUserAgent(t *testing.T) {
 }
 
 func TestPropertyContentMarkdownEnablesMarkdown(t *testing.T) {
+	t.Parallel()
 	opts := &ParseOptions{
 		Source:   writeFixture(t),
 		Property: "contentMarkdown",
@@ -204,9 +205,10 @@ func TestPropertyContentMarkdownEnablesMarkdown(t *testing.T) {
 	assert.True(t, defuddleOpts.Markdown)
 	assert.True(t, defuddleOpts.SeparateMarkdown)
 
-	stdout, stderr, err := captureOutput(t, opts.Run)
+	deps, stdout, stderr := testDeps()
+	err := opts.Run(t.Context(), deps)
 	require.NoError(t, err)
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "Article body for parse cmd integration test")
-	assert.NotContains(t, stdout, "<article>")
+	assert.Empty(t, stderr.String())
+	assert.Contains(t, stdout.String(), "Article body for parse cmd integration test")
+	assert.NotContains(t, stdout.String(), "<article>")
 }

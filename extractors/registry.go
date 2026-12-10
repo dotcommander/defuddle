@@ -24,8 +24,10 @@ type ExtractorConstructor func(document *goquery.Document, url string, schemaOrg
 //	  extractor: ExtractorConstructor;
 //	}
 type ExtractorMapping struct {
-	Patterns  []any // Can be string or *regexp.Regexp
-	Extractor ExtractorConstructor
+	Patterns    []any            // Legacy mixed patterns: string (domain) or *regexp.Regexp (URL)
+	Domains     []string         // Typed domain patterns: exact host or proper subdomain match
+	URLPatterns []*regexp.Regexp // Typed regex patterns matched against the full URL
+	Extractor   ExtractorConstructor
 }
 
 // Registry manages site-specific extractors with a clean, extensible API
@@ -53,6 +55,16 @@ func NewRegistry() *Registry {
 	return registry
 }
 
+// NewBuiltinRegistry returns an isolated Registry preloaded with all built-in
+// extractors. Additional mappings registered on the returned Registry are
+// evaluated before the DOM-gated catchall extractors without mutating
+// DefaultRegistry.
+func NewBuiltinRegistry() *Registry {
+	r := NewRegistry()
+	r.initializeBuiltins()
+	return r
+}
+
 // Register adds a new extractor mapping to the registry
 // TypeScript original code:
 //
@@ -62,8 +74,7 @@ func NewRegistry() *Registry {
 func (r *Registry) Register(mapping ExtractorMapping) *Registry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	mapping.Patterns = clonePatterns(mapping.Patterns)
-	r.mappings = append(r.mappings, mapping)
+	r.mappings = append(r.mappings, cloneMapping(mapping))
 	return r // Enable method chaining
 }
 
@@ -72,8 +83,7 @@ func (r *Registry) Register(mapping ExtractorMapping) *Registry {
 func (r *Registry) registerCatchallMapping(mapping ExtractorMapping) *Registry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	mapping.Patterns = clonePatterns(mapping.Patterns)
-	r.catchall = append(r.catchall, mapping)
+	r.catchall = append(r.catchall, cloneMapping(mapping))
 	return r
 }
 
@@ -132,7 +142,7 @@ func (r *Registry) FindExtractor(document *goquery.Document, urlStr string, sche
 	// Constructors may reject a document by returning nil. Reevaluate every
 	// mapping on each lookup; URL-only state cannot represent DOM eligibility.
 	for _, mapping := range r.mappingSnapshot() {
-		if mapping.Extractor != nil && r.matchesPatterns(urlStr, domain, mapping.Patterns) {
+		if mapping.Extractor != nil && r.matchesMapping(urlStr, domain, mapping) {
 			if extractor := mapping.Extractor(document, urlStr, schemaOrgData); extractor != nil {
 				return extractor
 			}
@@ -140,6 +150,30 @@ func (r *Registry) FindExtractor(document *goquery.Document, urlStr string, sche
 	}
 
 	return nil
+}
+
+// matchesMapping checks if urlStr/domain matches any typed domain, typed URL
+// regexp, or legacy Patterns entry on mapping.
+func (r *Registry) matchesMapping(urlStr, domain string, mapping ExtractorMapping) bool {
+	domain = strings.ToLower(domain)
+	for _, d := range mapping.Domains {
+		if matchDomain(domain, d) {
+			return true
+		}
+	}
+	for _, re := range mapping.URLPatterns {
+		if re != nil && re.MatchString(urlStr) {
+			return true
+		}
+	}
+	return r.matchesPatterns(urlStr, domain, mapping.Patterns)
+}
+
+func matchDomain(domain, pattern string) bool {
+	p := strings.ToLower(pattern)
+	// Exact host or proper subdomain match. The "."+p guard prevents
+	// deceptive suffixes like "notreddit.com" from matching "reddit.com".
+	return p != "" && (domain == p || strings.HasSuffix(domain, "."+p))
 }
 
 // matchesPatterns checks if the URL matches any of the patterns.
@@ -151,10 +185,7 @@ func (r *Registry) matchesPatterns(urlStr, domain string, patterns []any) bool {
 	for _, pattern := range patterns {
 		switch p := pattern.(type) {
 		case string:
-			p = strings.ToLower(p)
-			// Exact host or proper subdomain match. The "."+p guard prevents
-			// deceptive suffixes like "notreddit.com" from matching "reddit.com".
-			if domain == p || strings.HasSuffix(domain, "."+p) {
+			if matchDomain(domain, p) {
 				return true
 			}
 		case *regexp.Regexp:
@@ -179,7 +210,22 @@ func (r *Registry) MatchesURL(urlStr string, mapping ExtractorMapping) bool {
 	if err != nil || parsedURL.Scheme == "" || parsedURL.Hostname() == "" {
 		return false
 	}
-	return r.matchesPatterns(urlStr, strings.ToLower(parsedURL.Hostname()), mapping.Patterns)
+	return r.matchesMapping(urlStr, strings.ToLower(parsedURL.Hostname()), mapping)
+}
+
+func cloneMapping(m ExtractorMapping) ExtractorMapping {
+	m.Patterns = clonePatterns(m.Patterns)
+	m.Domains = slices.Clone(m.Domains)
+	if len(m.URLPatterns) > 0 {
+		cloned := make([]*regexp.Regexp, len(m.URLPatterns))
+		for i, re := range m.URLPatterns {
+			if re != nil {
+				cloned[i] = re.Copy() //nolint:staticcheck // Detach mutable regexp configuration, including Longest.
+			}
+		}
+		m.URLPatterns = cloned
+	}
+	return m
 }
 
 // clonePatterns detaches every supported mutable value at registry boundaries.
@@ -209,7 +255,7 @@ func (r *Registry) mappingSnapshot() []ExtractorMapping {
 func (r *Registry) GetMappings() []ExtractorMapping {
 	mappings := r.mappingSnapshot()
 	for i := range mappings {
-		mappings[i].Patterns = clonePatterns(mappings[i].Patterns)
+		mappings[i] = cloneMapping(mappings[i])
 	}
 	return mappings
 }

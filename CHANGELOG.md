@@ -10,6 +10,22 @@ All notable changes to this project will be documented in this file. The format 
 
 ---
 
+## [v0.20.0] — 2026-12-10
+
+### Added
+
+- Add `extractors.NewBuiltinRegistry()` so callers can build an isolated registry preloaded with built-in extractors and extend it without mutating global `DefaultRegistry` (new registrations still evaluate before DOM-gated catchalls).
+- Add typed `Domains` (`[]string`) and `URLPatterns` (`[]*regexp.Regexp`) fields to `extractors.ExtractorMapping` alongside legacy `Patterns`, with defensive cloning at registry boundaries.
+- Add `Options.Registry` to override the extractor registry per parse call (or pass `extractors.NewRegistry()` to disable built-in extractors for a call).
+- Add `task check-cli-standalone` to verify `cmd/defuddle` builds standalone with `GOWORK=off`.
+
+### Changed
+
+- Inject `context.Context` (`kong.BindTo`) and I/O streams (`Deps`) into CLI commands (`parse`, `batch`, `extractors`) instead of storing parent contexts on option structs and writing directly to global stdio, enabling parallel CLI command tests.
+- Document isolated extractor registries and typed mapping patterns in `docs/extractors.md`.
+
+---
+
 ## [v0.19.0] — 2026-12-09
 
 ### Added

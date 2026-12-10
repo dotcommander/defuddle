@@ -508,3 +508,68 @@ func TestInitializeBuiltins_NegativeSpoofedAndEmbeddedURLs(t *testing.T) {
 		})
 	}
 }
+
+func TestNewBuiltinRegistry_IsolatedAndOrderedBeforeCatchall(t *testing.T) {
+	t.Parallel()
+
+	r := NewBuiltinRegistry()
+	r.Register(ExtractorMapping{
+		Domains: []string{"forum.custom.example"},
+		Extractor: func(_ *goquery.Document, _ string, _ any) BaseExtractor {
+			return testExtractor{name: "CustomForumExtractor"}
+		},
+	})
+
+	// Even on a Discourse-shaped DOM, the custom mapping wins over the DOM-gated catchall.
+	discourseDOM := newTestDoc(t, `<html><head><meta name="generator" content="Discourse 3.0"></head><body><div class="topic-body"><p>Hello</p></div></body></html>`)
+	ext := r.FindExtractor(discourseDOM, "https://forum.custom.example/t/topic/1", nil)
+	require.NotNil(t, ext)
+	assert.Equal(t, "CustomForumExtractor", ext.Name())
+
+	// Built-in extractors still work on the same registry.
+	plainDoc := newTestDoc(t, "<html><body></body></html>")
+	assert.NotNil(t, r.FindExtractor(plainDoc, "https://github.com/owner/repo/issues/1", nil))
+
+	// Global DefaultRegistry was not mutated by r.Register.
+	assert.Nil(t, FindExtractor(plainDoc, "https://forum.custom.example/t/topic/1", nil))
+}
+
+func TestRegistry_TypedDomainsAndURLPatterns(t *testing.T) {
+	t.Parallel()
+
+	re := regexp.MustCompile(`^https://docs\.example\.org/v\d+/`)
+	domains := []string{"blog.example.org"}
+	urlPatterns := []*regexp.Regexp{re}
+
+	r := NewRegistry()
+	r.Register(ExtractorMapping{
+		Domains:     domains,
+		URLPatterns: urlPatterns,
+		Extractor: func(_ *goquery.Document, _ string, _ any) BaseExtractor {
+			return testExtractor{name: "TypedExtractor"}
+		},
+	})
+
+	// Mutating caller slices after Register must not affect the registry.
+	domains[0] = "mutated.example.org"
+	urlPatterns[0] = regexp.MustCompile(`^https://mutated\.example\.org/`)
+
+	doc := newTestDoc(t, "<html><body></body></html>")
+	assert.NotNil(t, r.FindExtractor(doc, "https://blog.example.org/post", nil))
+	assert.NotNil(t, r.FindExtractor(doc, "https://sub.blog.example.org/post", nil))
+	assert.Nil(t, r.FindExtractor(doc, "https://notblog.example.org/post", nil))
+	assert.NotNil(t, r.FindExtractor(doc, "https://docs.example.org/v2/guide", nil))
+	assert.Nil(t, r.FindExtractor(doc, "https://docs.example.org/latest/guide", nil))
+	assert.Nil(t, r.FindExtractor(doc, "https://mutated.example.org/post", nil))
+
+	// GetMappings also returns detached copies of Domains and URLPatterns.
+	mappings := r.GetMappings()
+	require.Len(t, mappings, 1)
+	mappings[0].Domains[0] = "other.example.org"
+	mappings[0].URLPatterns[0] = nil
+
+	fresh := r.GetMappings()
+	assert.Equal(t, []string{"blog.example.org"}, fresh[0].Domains)
+	require.Len(t, fresh[0].URLPatterns, 1)
+	assert.Equal(t, re.String(), fresh[0].URLPatterns[0].String())
+}

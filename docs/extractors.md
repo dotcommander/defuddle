@@ -155,7 +155,23 @@ cancellation errors still return errors.
 
 ## Registry
 
-The default registry loads built-ins on first use. Register additional extractors at application startup with `extractors.Register`. See the [custom extractor example](../examples/custom_extractor/custom_extractor.go).
+The default registry loads built-ins on first use. To extend built-in extractors without mutating global state (recommended for libraries, multi-tenant services, and parallel tests), build an isolated registry with `extractors.NewBuiltinRegistry()` and pass it via `defuddle.Options.Registry`:
+
+```go
+reg := extractors.NewBuiltinRegistry()
+reg.Register(extractors.ExtractorMapping{
+    Domains:     []string{"docs.example.com"},
+    URLPatterns: []*regexp.Regexp{regexp.MustCompile(`^https://example\.com/articles/`)},
+    Extractor:   NewMySiteExtractor,
+})
+
+result, err := defuddle.ParseFromString(ctx, html, &defuddle.Options{
+    URL:      pageURL,
+    Registry: reg,
+})
+```
+
+Pass `extractors.NewRegistry()` to `Options.Registry` to disable built-in extractors for a specific call. For application-wide registration at startup, `extractors.Register` remains available. See the [custom extractor example](../examples/custom_extractor/custom_extractor.go).
 
 ```go
 // Check the registry programmatically

@@ -5,7 +5,6 @@ package main
 import (
 	"fmt"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 
@@ -16,7 +15,8 @@ type ExtractorsOptions struct {
 	Match string `help:"Show which extractor matches the given URL."`
 }
 
-func (opts *ExtractorsOptions) Run() error {
+func (opts *ExtractorsOptions) Run(deps *Deps) error {
+	deps = deps.normalize()
 	extractors.InitializeBuiltins()
 	matchURL := opts.Match
 	mappings := extractors.DefaultRegistry.GetMappings()
@@ -27,15 +27,15 @@ func (opts *ExtractorsOptions) Run() error {
 			return err
 		}
 		if ok {
-			_, err := fmt.Fprintln(os.Stdout, "MATCH:", label)
+			_, err := fmt.Fprintln(deps.Stdout, "MATCH:", label)
 			return err
 		}
-		fmt.Fprintln(os.Stderr, "no URL-specific extractor matches the given URL")
+		_, _ = fmt.Fprintln(deps.Stderr, "no URL-specific extractor matches the given URL")
 		return nil
 	}
 
 	for _, m := range mappings {
-		if _, err := fmt.Fprintln(os.Stdout, mappingLabel(m)); err != nil {
+		if _, err := fmt.Fprintln(deps.Stdout, mappingLabel(m)); err != nil {
 			return err
 		}
 	}

@@ -3,6 +3,7 @@ package defuddle
 import (
 	"net/http"
 
+	"github.com/dotcommander/defuddle/extractors"
 	"github.com/dotcommander/defuddle/internal/debug"
 	"github.com/dotcommander/defuddle/internal/elements"
 	"github.com/dotcommander/defuddle/internal/metadata"
@@ -80,6 +81,12 @@ type Options struct {
 	MathOptions      *MathProcessingOptions      `json:"mathOptions,omitempty"`
 	FootnoteOptions  *FootnoteProcessingOptions  `json:"footnoteOptions,omitempty"`
 	RoleOptions      *RoleProcessingOptions      `json:"roleOptions,omitempty"`
+
+	// Registry overrides the extractor registry used for this parse.
+	// If nil, extractors.DefaultRegistry (with built-in extractors) is used.
+	// Use extractors.NewBuiltinRegistry() to extend built-in extractors without
+	// mutating global state, or extractors.NewRegistry() for a custom-only set.
+	Registry *extractors.Registry `json:"-"`
 
 	// Client is a custom HTTP client for fetching URLs.
 	// If nil, a default client with standard User-Agent and 30s timeout is created.

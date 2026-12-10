@@ -156,7 +156,7 @@ func TestBatchTimeoutIncludesBlockedStdin(t *testing.T) {
 	defer func() { os.Stdin = original }()
 	opts := BatchOptions{Concurrency: 1, Timeout: 30 * time.Millisecond, ContinueOnError: true}
 	done := make(chan error, 1)
-	go func() { done <- opts.Run() }()
+	go func() { done <- opts.Run(t.Context(), defaultDeps()) }()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.DeadlineExceeded) {

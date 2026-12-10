@@ -177,6 +177,11 @@ tasks:
     cmds:
       - task: build
 
+  check-cli-standalone:
+    desc: Verify cmd/defuddle builds standalone without go.work overrides
+    cmds:
+      - cd {{.CLI_FOLDER}} && GOWORK=off go build ./...
+
   install-cli:
     desc: Build and symlink CLI to $GOPATH/bin
     deps:

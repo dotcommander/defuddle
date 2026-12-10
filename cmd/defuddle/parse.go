@@ -22,8 +22,6 @@ import (
 )
 
 type ParseOptions struct {
-	parent context.Context
-
 	Source           string        `arg:"" optional:"" name:"source" help:"URL or HTML file; reads stdin when omitted."`
 	JSON             bool          `short:"j" help:"Output as JSON with metadata and content."`
 	TablesJSON       bool          `name:"tables-json" help:"Output detected tables as structured JSON."`
@@ -50,16 +48,24 @@ type ParseOptions struct {
 	RenderTimeout    time.Duration `name:"render-timeout" default:"30s" help:"Maximum rendering time."`
 }
 
-func (opts *ParseOptions) Run() error {
-	return opts.run(commandContext(opts.parent))
+func (opts *ParseOptions) Run(ctx context.Context, deps *Deps) error {
+	return opts.runWithDeps(ctx, deps)
 }
 
 func (opts *ParseOptions) run(ctx context.Context) error {
+	return opts.runWithDeps(ctx, defaultDeps())
+}
+
+func (opts *ParseOptions) runWithDeps(ctx context.Context, deps *Deps) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	deps = deps.normalize()
 	// Resolve source: positional arg, or "-" sentinel when stdin is piped.
-	// loadResult (below) already handles the "-" → os.Stdin branch.
+	// loadResult (below) already handles the "-" → deps.Stdin branch.
 	var source string
 	switch {
 	case opts.Source != "":
@@ -80,14 +86,7 @@ func (opts *ParseOptions) run(ctx context.Context) error {
 		slog.SetLogLoggerLevel(slog.LevelDebug)
 	}
 
-	return executeParseContent(ctx, opts)
-}
-
-func commandContext(parent context.Context) context.Context {
-	if parent != nil {
-		return parent
-	}
-	return context.Background()
+	return executeParseContent(ctx, opts, deps)
 }
 
 // validateRenderWait rejects --render-wait values outside the accepted set.
@@ -111,7 +110,7 @@ func buildContext(parent context.Context, timeout time.Duration) (context.Contex
 	return context.WithCancel(parent)
 }
 
-func executeParseContent(ctx context.Context, opts *ParseOptions) error {
+func executeParseContent(ctx context.Context, opts *ParseOptions, deps *Deps) error {
 	// Build HTTP client from fetch flags (validates headers, applies UA/proxy/timeout).
 	// Returns nil client when no flags are set, so fetchHTML uses equivalent defaults.
 	fetch, err := buildHTTPClient(opts.UserAgent, opts.Headers, opts.Proxy, opts.Timeout)
@@ -125,7 +124,7 @@ func executeParseContent(ctx context.Context, opts *ParseOptions) error {
 		defuddleOpts.Headers = fetch.headers
 	}
 
-	result, err := loadResult(ctx, opts, defuddleOpts)
+	result, err := loadResultWithDeps(ctx, opts, defuddleOpts, deps)
 	if err != nil {
 		return fmt.Errorf("error loading content: %w", err)
 	}
@@ -135,7 +134,7 @@ func executeParseContent(ctx context.Context, opts *ParseOptions) error {
 		return err
 	}
 
-	return writeOutput(opts.Output, content)
+	return writeOutputTo(opts.Output, content, deps.Stdout, deps.Stderr)
 }
 
 // buildDefuddleOptions converts ParseOptions into a defuddle.Options.
@@ -182,17 +181,22 @@ func sourceBaseURL(source string) string {
 
 // loadResult fetches and parses content from stdin, a URL, or a local file.
 func loadResult(ctx context.Context, opts *ParseOptions, defuddleOpts *defuddle.Options) (*defuddle.Result, error) {
+	return loadResultWithDeps(ctx, opts, defuddleOpts, defaultDeps())
+}
+
+func loadResultWithDeps(ctx context.Context, opts *ParseOptions, defuddleOpts *defuddle.Options, deps *Deps) (*defuddle.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	deps = deps.normalize()
 	// Rendering drives Chrome to the source URL; file and stdin inputs have no
 	// URL to navigate, so warn instead of silently dropping the render flags.
 	if (opts.Render || opts.RenderAuto) && !isHTTPSource(opts.Source) {
-		fmt.Fprintf(os.Stderr, "defuddle: ignoring %s: JavaScript rendering requires an http(s) URL source\n", renderFlagLabel(opts))
+		fmt.Fprintf(deps.Stderr, "defuddle: ignoring %s: JavaScript rendering requires an http(s) URL source\n", renderFlagLabel(opts))
 	}
 	switch {
 	case opts.Source == "-":
-		stdinBytes, err := readCapped(os.Stdin, "stdin")
+		stdinBytes, err := readCapped(deps.Stdin, "stdin")
 		if err != nil {
 			return nil, fmt.Errorf("reading stdin: %w", err)
 		}
@@ -206,7 +210,7 @@ func loadResult(ctx context.Context, opts *ParseOptions, defuddleOpts *defuddle.
 			return renderAndParse(ctx, opts, defuddleOpts)
 		}
 		if opts.RenderAuto {
-			return autoRenderAndParse(ctx, opts, defuddleOpts)
+			return autoRenderAndParse(ctx, opts, defuddleOpts, deps.Stderr)
 		}
 		fetchCtx, cancel := buildContext(ctx, opts.Timeout)
 		document, err := fetchHTML(fetchCtx, opts.Source, defuddleOpts.Client, defuddleOpts.Headers)

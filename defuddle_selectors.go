@@ -78,6 +78,9 @@ func applyOptions(dst, src *Options) {
 	if src.RoleOptions != nil {
 		dst.RoleOptions = src.RoleOptions
 	}
+	if src.Registry != nil {
+		dst.Registry = src.Registry
+	}
 	if src.Headers != nil {
 		dst.Headers = src.Headers.Clone()
 	}

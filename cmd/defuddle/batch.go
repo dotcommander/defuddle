@@ -26,8 +26,6 @@ import (
 const maxURLLineSize = 64 * 1024
 
 type BatchOptions struct {
-	parent context.Context
-
 	Input           string        `short:"i" help:"Read URLs from file instead of stdin."`
 	Concurrency     int           `short:"c" default:"5" help:"Maximum concurrent requests."`
 	Markdown        bool          `short:"m" help:"Include markdown in output."`
@@ -35,18 +33,22 @@ type BatchOptions struct {
 	Timeout         time.Duration `help:"Overall batch timeout; 0 disables."`
 }
 
-func (opts *BatchOptions) Run() error {
-	if err := commandContext(opts.parent).Err(); err != nil {
+func (opts *BatchOptions) Run(parent context.Context, deps *Deps) error {
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
 		return err
 	}
 	if err := validateConcurrency(opts.Concurrency); err != nil {
 		return err
 	}
+	deps = deps.normalize()
 
-	ctx, cancel := buildContext(commandContext(opts.parent), opts.Timeout)
+	ctx, cancel := buildContext(parent, opts.Timeout)
 	defer cancel()
 
-	var reader io.ReadCloser = os.Stdin
+	reader := deps.Stdin
 	if opts.Input != "" {
 		if err := validateFilePath(opts.Input); err != nil {
 			return err
@@ -64,7 +66,7 @@ func (opts *BatchOptions) Run() error {
 		SeparateMarkdown: opts.Markdown,
 		MaxConcurrency:   opts.Concurrency,
 	}
-	return streamBatch(ctx, reader, os.Stdout, opts.Concurrency, opts.ContinueOnError,
+	return streamBatch(ctx, reader, deps.Stdout, opts.Concurrency, opts.ContinueOnError,
 		func(ctx context.Context, url string) (*defuddle.Result, error) {
 			return defuddle.ParseFromURL(ctx, url, parseOpts)
 		})

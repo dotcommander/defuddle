@@ -115,7 +115,7 @@ func TestValidateFilePathConsistentAcrossIO(t *testing.T) {
 	if err := writeOutput(traversal, "content"); !errors.Is(err, ErrDirectoryTraversal) || exitCodeFor(err) != exitValidation {
 		t.Fatalf("writeOutput traversal: got err=%v code=%d", err, exitCodeFor(err))
 	}
-	if err := (&BatchOptions{Input: traversal, Concurrency: 1}).Run(); !errors.Is(err, ErrDirectoryTraversal) || exitCodeFor(err) != exitValidation {
+	if err := (&BatchOptions{Input: traversal, Concurrency: 1}).Run(t.Context(), defaultDeps()); !errors.Is(err, ErrDirectoryTraversal) || exitCodeFor(err) != exitValidation {
 		t.Fatalf("batch -i traversal: got err=%v code=%d", err, exitCodeFor(err))
 	}
 }

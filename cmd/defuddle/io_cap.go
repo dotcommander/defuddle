@@ -68,8 +68,12 @@ func validateFilePath(filename string) error {
 }
 
 func writeOutput(filename, content string) error {
+	return writeOutputTo(filename, content, os.Stdout, os.Stderr)
+}
+
+func writeOutputTo(filename, content string, stdout, stderr io.Writer) error {
 	if filename == "" {
-		_, err := io.WriteString(os.Stdout, content)
+		_, err := io.WriteString(stdout, content)
 		return err
 	}
 	if err := validateFilePath(filename); err != nil {
@@ -81,7 +85,7 @@ func writeOutput(filename, content string) error {
 		return fmt.Errorf("%w: %w", ErrOutputWrite, err)
 	}
 
-	fmt.Fprintf(os.Stderr, "Output written to %s\n", filename)
+	fmt.Fprintf(stderr, "Output written to %s\n", filename)
 	return nil
 }
 

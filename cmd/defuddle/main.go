@@ -50,6 +50,39 @@ var (
 	ErrCLIUsage            = errors.New("invalid command line")
 )
 
+// Deps holds injectable I/O streams for CLI commands so tests can run in
+// parallel without swapping process-global os.Stdin/os.Stdout/os.Stderr.
+type Deps struct {
+	Stdin  io.ReadCloser
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+func defaultDeps() *Deps {
+	return &Deps{
+		Stdin:  os.Stdin,
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
+	}
+}
+
+func (d *Deps) normalize() *Deps {
+	if d == nil {
+		return defaultDeps()
+	}
+	out := *d
+	if out.Stdin == nil {
+		out.Stdin = os.Stdin
+	}
+	if out.Stdout == nil {
+		out.Stdout = os.Stdout
+	}
+	if out.Stderr == nil {
+		out.Stderr = os.Stderr
+	}
+	return &out
+}
+
 type CLI struct {
 	Parse      ParseOptions      `cmd:"" aliases:"p" help:"Parse and extract content from a URL, HTML file, or stdin."`
 	Extractors ExtractorsOptions `cmd:"" help:"List registered site-specific extractors."`
@@ -83,17 +116,25 @@ func main() {
 }
 
 func run(parent context.Context) error {
+	return runWith(parent, os.Args[1:], defaultDeps())
+}
+
+func runWith(parent context.Context, args []string, deps *Deps) error {
 	extractors.InitializeBuiltins()
+	deps = deps.normalize()
+	if parent == nil {
+		parent = context.Background()
+	}
 	cli := &CLI{}
-	cli.Parse.parent = parent
-	cli.Batch.parent = parent
-	parser, err := newParser(cli, os.Stdout, os.Stderr)
+	parser, err := newParser(cli, deps.Stdout, deps.Stderr)
 	if err != nil {
 		return fmt.Errorf("constructing command parser: %w", err)
 	}
-	ctx, err := parser.Parse(os.Args[1:])
+	ctx, err := parser.Parse(args)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrCLIUsage, err)
 	}
+	ctx.BindTo(parent, (*context.Context)(nil))
+	ctx.Bind(deps)
 	return ctx.Run()
 }

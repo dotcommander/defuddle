@@ -141,7 +141,12 @@ func (d *Defuddle) tryExtractor(
 	if d.skipExtractors {
 		return nil
 	}
-	ext := extractors.FindExtractor(d.doc, options.URL, schemaOrgData)
+	var ext extractors.BaseExtractor
+	if options.Registry != nil {
+		ext = options.Registry.FindExtractor(d.doc, options.URL, schemaOrgData)
+	} else {
+		ext = extractors.FindExtractor(d.doc, options.URL, schemaOrgData)
+	}
 	if ext == nil || !ext.CanExtract() {
 		return nil
 	}

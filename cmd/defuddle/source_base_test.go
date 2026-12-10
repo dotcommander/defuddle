@@ -53,50 +53,48 @@ func TestSourceBaseURL(t *testing.T) {
 }
 
 func TestParseFileResolvesRelativeURLsAgainstFileBase(t *testing.T) {
+	t.Parallel()
 	path := writeURLBaseFixture(t)
 	dir := filepath.Dir(path)
 	opts := &ParseOptions{Source: path, ContentSelector: "article", Timeout: 30 * time.Second, RenderWait: "load", RenderTimeout: 30 * time.Second}
 
-	stdout, stderr, err := captureOutput(t, opts.Run)
+	deps, stdout, stderr := testDeps()
+	err := opts.Run(t.Context(), deps)
 	require.NoError(t, err)
-	assert.Empty(t, stderr)
+	assert.Empty(t, stderr.String())
 
-	assert.Contains(t, stdout, `href="file:///root/link"`)
-	assert.Contains(t, stdout, `href="file://`+dir+`/sibling/page.html"`)
-	assert.Contains(t, stdout, `src="file://`+dir+`/img/pic.png"`)
-	assert.NotContains(t, stdout, `"img/pic.png"`)
+	out := stdout.String()
+	assert.Contains(t, out, `href="file:///root/link"`)
+	assert.Contains(t, out, `href="file://`+dir+`/sibling/page.html"`)
+	assert.Contains(t, out, `src="file://`+dir+`/img/pic.png"`)
+	assert.NotContains(t, out, `"img/pic.png"`)
 }
 
 func TestParseFileJSONMetadataUnaffectedByFileBase(t *testing.T) {
+	t.Parallel()
 	path := writeURLBaseFixture(t)
 	opts := &ParseOptions{Source: path, JSON: true, Timeout: 30 * time.Second, RenderWait: "load", RenderTimeout: 30 * time.Second}
 
-	stdout, _, err := captureOutput(t, opts.Run)
+	deps, stdout, _ := testDeps()
+	err := opts.Run(t.Context(), deps)
 	require.NoError(t, err)
 	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
 	assert.Equal(t, "URL Base Fixture", result["title"])
 }
 
 func TestParseStdinLeavesRelativeURLsUntouched(t *testing.T) {
-	stdout, _, err := captureOutput(t, func() error {
-		r, w, err := os.Pipe()
-		require.NoError(t, err)
-		_, err = io.WriteString(w, urlBaseFixtureHTML)
-		require.NoError(t, err)
-		require.NoError(t, w.Close())
-		original := os.Stdin
-		os.Stdin = r
-		defer func() { os.Stdin = original }()
+	t.Parallel()
+	deps, stdout, _ := testDeps()
+	deps.Stdin = io.NopCloser(strings.NewReader(urlBaseFixtureHTML))
 
-		opts := &ParseOptions{Source: "-", ContentSelector: "article", Timeout: 30 * time.Second, RenderWait: "load", RenderTimeout: 30 * time.Second}
-		return opts.Run()
-	})
-	require.NoError(t, err)
+	opts := &ParseOptions{Source: "-", ContentSelector: "article", Timeout: 30 * time.Second, RenderWait: "load", RenderTimeout: 30 * time.Second}
+	require.NoError(t, opts.Run(t.Context(), deps))
 
-	assert.Contains(t, stdout, `href="/root/link"`)
-	assert.Contains(t, stdout, `href="sibling/page.html"`)
-	assert.Contains(t, stdout, `src="img/pic.png"`)
-	assert.NotContains(t, stdout, "file://")
-	assert.True(t, strings.Contains(stdout, "<article"), "sanity: content was extracted")
+	out := stdout.String()
+	assert.Contains(t, out, `href="/root/link"`)
+	assert.Contains(t, out, `href="sibling/page.html"`)
+	assert.Contains(t, out, `src="img/pic.png"`)
+	assert.NotContains(t, out, "file://")
+	assert.True(t, strings.Contains(out, "<article"), "sanity: content was extracted")
 }

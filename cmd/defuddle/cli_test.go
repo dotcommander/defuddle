@@ -25,6 +25,15 @@ var stdioCaptureMu sync.Mutex
 
 const fixtureHTML = `<!doctype html><html><head><title>Fixture Title</title></head><body><article><p>Article body for parse cmd integration test, long enough to pass scoring.</p></article></body></html>`
 
+func testDeps() (*Deps, *bytes.Buffer, *bytes.Buffer) {
+	var stdout, stderr bytes.Buffer
+	return &Deps{
+		Stdin:  io.NopCloser(strings.NewReader("")),
+		Stdout: &stdout,
+		Stderr: &stderr,
+	}, &stdout, &stderr
+}
+
 func captureOutput(t *testing.T, fn func() error) (stdout, stderr string, runErr error) {
 	t.Helper()
 	stdioCaptureMu.Lock()
@@ -131,18 +140,21 @@ func TestKongBatchDefaultsAndFlags(t *testing.T) {
 }
 
 func TestParseOptionsFileJSON(t *testing.T) {
+	t.Parallel()
 	path := writeFixture(t)
 	opts := &ParseOptions{Source: path, JSON: true, Timeout: 30 * time.Second, RenderWait: "load", RenderTimeout: 30 * time.Second}
 
-	stdout, stderr, err := captureOutput(t, opts.Run)
+	deps, stdout, stderr := testDeps()
+	err := opts.Run(t.Context(), deps)
 	require.NoError(t, err)
-	assert.Empty(t, stderr)
+	assert.Empty(t, stderr.String())
 	var result map[string]any
-	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
 	assert.Equal(t, "Fixture Title", result["title"])
 }
 
 func TestParseOptionsFileOutputModes(t *testing.T) {
+	t.Parallel()
 	path := writeFixture(t)
 	tests := []struct {
 		name string
@@ -156,45 +168,53 @@ func TestParseOptionsFileOutputModes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			stdout, stderr, err := captureOutput(t, tt.opts.Run)
+			t.Parallel()
+			deps, stdout, stderr := testDeps()
+			err := tt.opts.Run(t.Context(), deps)
 			require.NoError(t, err)
-			assert.Empty(t, stderr)
-			assert.Contains(t, stdout, tt.want)
+			assert.Empty(t, stderr.String())
+			assert.Contains(t, stdout.String(), tt.want)
 			if tt.name == "markdown" {
-				assert.NotContains(t, stdout, "<article>")
+				assert.NotContains(t, stdout.String(), "<article>")
 			}
 		})
 	}
 }
 
 func TestParseOptionsPropertyNotFound(t *testing.T) {
+	t.Parallel()
 	opts := &ParseOptions{Source: writeFixture(t), Property: "nonsense"}
-	_, _, err := captureOutput(t, opts.Run)
+	deps, _, _ := testDeps()
+	err := opts.Run(t.Context(), deps)
 	assert.ErrorIs(t, err, ErrPropertyNotFound)
 }
 
 func TestParseOptionsOutputFile(t *testing.T) {
+	t.Parallel()
 	outPath := filepath.Join(t.TempDir(), "out.html")
 	opts := &ParseOptions{Source: writeFixture(t), Output: outPath}
-	stdout, stderr, err := captureOutput(t, opts.Run)
+	deps, stdout, stderr := testDeps()
+	err := opts.Run(t.Context(), deps)
 	require.NoError(t, err)
-	assert.Empty(t, stdout)
-	assert.Contains(t, stderr, outPath)
+	assert.Empty(t, stdout.String())
+	assert.Contains(t, stderr.String(), outPath)
 	contents, err := os.ReadFile(outPath)
 	require.NoError(t, err)
 	assert.Contains(t, string(contents), "Article body for parse cmd integration test")
 }
 
 func TestParseOptionsLocalURL(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = io.WriteString(w, fixtureHTML)
 	}))
 	t.Cleanup(server.Close)
 
-	stdout, _, err := captureOutput(t, (&ParseOptions{Source: server.URL}).Run)
+	deps, stdout, _ := testDeps()
+	err := (&ParseOptions{Source: server.URL}).Run(t.Context(), deps)
 	require.NoError(t, err)
-	assert.Contains(t, stdout, "Article body for parse cmd integration test")
+	assert.Contains(t, stdout.String(), "Article body for parse cmd integration test")
 }
 
 func TestParseOptionsNoSource(t *testing.T) {
@@ -202,7 +222,8 @@ func TestParseOptionsNoSource(t *testing.T) {
 	if isStdinPiped() {
 		t.Skip("stdin is piped")
 	}
-	err := (&ParseOptions{}).Run()
+	deps, _, _ := testDeps()
+	err := (&ParseOptions{}).Run(t.Context(), deps)
 	assert.True(t, errors.Is(err, ErrParseUsage))
 }
 
@@ -210,43 +231,51 @@ func TestBatchOptionsNoURLsAndConcurrencyValidation(t *testing.T) {
 	t.Parallel()
 	empty := filepath.Join(t.TempDir(), "urls.txt")
 	require.NoError(t, os.WriteFile(empty, []byte("# none\n"), 0o600))
-	err := (&BatchOptions{Input: empty, Concurrency: 5}).Run()
+	deps, _, _ := testDeps()
+	err := (&BatchOptions{Input: empty, Concurrency: 5}).Run(t.Context(), deps)
 	assert.True(t, errors.Is(err, ErrNoURLs))
 
-	err = (&BatchOptions{Input: empty, Concurrency: 0}).Run()
+	err = (&BatchOptions{Input: empty, Concurrency: 0}).Run(t.Context(), deps)
 	assert.True(t, errors.Is(err, ErrInvalidConcurrency))
 }
 
 func TestExtractorsOptionsMatchValidation(t *testing.T) {
 	t.Parallel()
-	err := (&ExtractorsOptions{Match: ":bad-url"}).Run()
+	deps, _, _ := testDeps()
+	err := (&ExtractorsOptions{Match: ":bad-url"}).Run(deps)
 	assert.True(t, errors.Is(err, ErrInvalidMatchURL))
 }
 
 func TestExtractorsOptionsListAndMatch(t *testing.T) {
+	t.Parallel()
 	extractors.InitializeBuiltins()
 
-	stdout, stderr, err := captureOutput(t, (&ExtractorsOptions{}).Run)
+	deps, stdout, stderr := testDeps()
+	err := (&ExtractorsOptions{}).Run(deps)
 	require.NoError(t, err)
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "github.com")
-	assert.Contains(t, stdout, "DOM-gated catchall (Discourse, Mastodon)")
+	assert.Empty(t, stderr.String())
+	assert.Contains(t, stdout.String(), "github.com")
+	assert.Contains(t, stdout.String(), "DOM-gated catchall (Discourse, Mastodon)")
 
-	stdout, stderr, err = captureOutput(t, (&ExtractorsOptions{Match: "https://github.com/dotcommander/defuddle/issues/1"}).Run)
+	deps, stdout, stderr = testDeps()
+	err = (&ExtractorsOptions{Match: "https://github.com/dotcommander/defuddle/issues/1"}).Run(deps)
 	require.NoError(t, err)
-	assert.Empty(t, stderr)
-	assert.True(t, strings.HasPrefix(stdout, "MATCH:"))
-	assert.Contains(t, stdout, "github.com")
+	assert.Empty(t, stderr.String())
+	assert.True(t, strings.HasPrefix(stdout.String(), "MATCH:"))
+	assert.Contains(t, stdout.String(), "github.com")
 }
 
 func TestExtractorsOptionsNoMatch(t *testing.T) {
-	stdout, stderr, err := captureOutput(t, (&ExtractorsOptions{Match: "https://no-extractor-for-this.example.invalid/path"}).Run)
+	t.Parallel()
+	deps, stdout, stderr := testDeps()
+	err := (&ExtractorsOptions{Match: "https://no-extractor-for-this.example.invalid/path"}).Run(deps)
 	require.NoError(t, err)
-	assert.Empty(t, stdout)
-	assert.Contains(t, stderr, "no URL-specific extractor matches the given URL")
+	assert.Empty(t, stdout.String())
+	assert.Contains(t, stderr.String(), "no URL-specific extractor matches the given URL")
 }
 
 func TestBatchOptionsProducesJSONL(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = io.WriteString(w, fixtureHTML)
@@ -255,10 +284,11 @@ func TestBatchOptionsProducesJSONL(t *testing.T) {
 	input := filepath.Join(t.TempDir(), "urls.txt")
 	require.NoError(t, os.WriteFile(input, []byte(server.URL+"/a\n"+server.URL+"/b\n"), 0o600))
 
-	stdout, stderr, err := captureOutput(t, (&BatchOptions{Input: input, Concurrency: 2}).Run)
+	deps, stdout, stderr := testDeps()
+	err := (&BatchOptions{Input: input, Concurrency: 2}).Run(t.Context(), deps)
 	require.NoError(t, err)
-	assert.Empty(t, stderr)
-	lines := nonEmptyLines(stdout)
+	assert.Empty(t, stderr.String())
+	lines := nonEmptyLines(stdout.String())
 	require.Len(t, lines, 2)
 	for _, line := range lines {
 		var result map[string]any
@@ -268,6 +298,7 @@ func TestBatchOptionsProducesJSONL(t *testing.T) {
 }
 
 func TestBatchOptionsContinueOnError(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, fixtureHTML)
 	}))
@@ -278,9 +309,10 @@ func TestBatchOptionsContinueOnError(t *testing.T) {
 	input := filepath.Join(t.TempDir(), "urls.txt")
 	require.NoError(t, os.WriteFile(input, []byte(server.URL+"/good\n"+badURL+"\n"), 0o600))
 
-	stdout, _, err := captureOutput(t, (&BatchOptions{Input: input, Concurrency: 2, ContinueOnError: true}).Run)
+	deps, stdout, _ := testDeps()
+	err := (&BatchOptions{Input: input, Concurrency: 2, ContinueOnError: true}).Run(t.Context(), deps)
 	require.NoError(t, err)
-	lines := nonEmptyLines(stdout)
+	lines := nonEmptyLines(stdout.String())
 	require.Len(t, lines, 2)
 	var foundError bool
 	for _, line := range lines {
@@ -295,40 +327,47 @@ func TestBatchOptionsContinueOnError(t *testing.T) {
 }
 
 func TestBatchOptionsStopsOnError(t *testing.T) {
+	t.Parallel()
 	badServer := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	badURL := badServer.URL + "/bad"
 	badServer.Close()
 	input := filepath.Join(t.TempDir(), "urls.txt")
 	require.NoError(t, os.WriteFile(input, []byte(badURL+"\n"), 0o600))
 
-	stdout, _, err := captureOutput(t, (&BatchOptions{Input: input, Concurrency: 1}).Run)
+	deps, stdout, _ := testDeps()
+	err := (&BatchOptions{Input: input, Concurrency: 1}).Run(t.Context(), deps)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), badURL)
-	assert.Empty(t, stdout)
+	assert.Empty(t, stdout.String())
 }
 
 func TestParseOptionsRenderAuto(t *testing.T) {
+	t.Parallel()
 	t.Run("static page does not render", func(t *testing.T) {
+		t.Parallel()
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, fixtureHTML)
 		}))
 		t.Cleanup(server.Close)
-		stdout, stderr, err := captureOutput(t, (&ParseOptions{Source: server.URL, RenderAuto: true}).Run)
+		deps, stdout, stderr := testDeps()
+		err := (&ParseOptions{Source: server.URL, RenderAuto: true}).Run(t.Context(), deps)
 		require.NoError(t, err)
-		assert.Empty(t, stderr)
-		assert.Contains(t, stdout, "Article body for parse cmd integration test")
+		assert.Empty(t, stderr.String())
+		assert.Contains(t, stdout.String(), "Article body for parse cmd integration test")
 	})
 
 	t.Run("shell degrades without chrome", func(t *testing.T) {
+		t.Parallel()
 		shellPage := `<!doctype html><html><head><title>App</title></head><body><div id="root"></div><noscript>You need to enable JavaScript to run this app.</noscript><script src="/main.js"></script></body></html>`
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = fmt.Fprint(w, shellPage)
 		}))
 		t.Cleanup(server.Close)
 		opts := &ParseOptions{Source: server.URL, RenderAuto: true, ChromePath: filepath.Join(t.TempDir(), "no-such-chrome")}
-		_, stderr, err := captureOutput(t, opts.Run)
+		deps, _, stderr := testDeps()
+		err := opts.Run(t.Context(), deps)
 		require.NoError(t, err)
-		assert.Contains(t, stderr, "auto-render skipped")
+		assert.Contains(t, stderr.String(), "auto-render skipped")
 	})
 }
 

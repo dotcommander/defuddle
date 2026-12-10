@@ -83,8 +83,8 @@ func TestOutputCommandsPropagateStdoutFailure(t *testing.T) {
 	os.Stdout = f
 	defer func() { os.Stdout = saved }()
 	require.Error(t, writeOutput("", "article"))
-	require.Error(t, (&ExtractorsOptions{}).Run())
-	require.Error(t, (&ExtractorsOptions{Match: "https://github.com/example/repo"}).Run())
+	require.Error(t, (&ExtractorsOptions{}).Run(defaultDeps()))
+	require.Error(t, (&ExtractorsOptions{Match: "https://github.com/example/repo"}).Run(defaultDeps()))
 }
 
 func TestFetchArgumentErrorsRedactValues(t *testing.T) {

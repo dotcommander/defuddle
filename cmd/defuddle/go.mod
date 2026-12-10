@@ -7,7 +7,7 @@ require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/chromedp/cdproto v0.161.4
 	github.com/chromedp/chromedp v0.24.8
-	github.com/dotcommander/defuddle v0.19.0
+	github.com/dotcommander/defuddle v0.20.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.51.0
