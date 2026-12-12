@@ -2,7 +2,7 @@ package defuddle
 
 import (
 	"context"
-	"log/slog"
+	"fmt"
 	"strings"
 	"time"
 
@@ -52,7 +52,11 @@ func (d *Defuddle) parseInternal(ctx context.Context, overrideOptions *Options) 
 		d.debugger.AddProcessingStep("extraction_bypass", "Processed selected subtree or body", 1, "")
 		return d.finalize(ctx, root, options, meta, schema, tags, base, start)
 	}
-	if result := d.tryExtractor(ctx, options, meta, schema, tags, start); result != nil {
+	result, err := d.tryExtractor(ctx, options, meta, schema, tags, start)
+	if err != nil {
+		return nil, err
+	}
+	if result != nil {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -113,11 +117,11 @@ func (d *Defuddle) finalize(ctx context.Context, content *goquery.Selection, opt
 	}
 	result := &Result{Metadata: buildMetadata(meta, schema, d.countWordsInSelection(content), time.Since(start).Milliseconds()), Content: html, MetaTags: tags}
 	if options.wantsMarkdown() {
-		if md, err := markdown.ConvertHTML(html); err == nil {
-			result.ContentMarkdown = &md
-		} else if d.debug {
-			slog.Debug("Failed to convert to Markdown", "error", err)
+		md, err := markdown.ConvertHTML(html)
+		if err != nil {
+			return nil, fmt.Errorf("convert Markdown: %w", err)
 		}
+		result.ContentMarkdown = &md
 	}
 	d.debugger.EndTimer("total_parsing")
 	if d.debugger.IsEnabled() {
@@ -137,9 +141,9 @@ func (d *Defuddle) tryExtractor(
 	schemaOrgData any,
 	metaTags []MetaTag,
 	startTime time.Time,
-) *Result {
+) (*Result, error) {
 	if d.skipExtractors {
-		return nil
+		return nil, nil
 	}
 	var ext extractors.BaseExtractor
 	if options.Registry != nil {
@@ -148,7 +152,7 @@ func (d *Defuddle) tryExtractor(
 		ext = extractors.FindExtractor(d.doc, options.URL, schemaOrgData)
 	}
 	if ext == nil || !ext.CanExtract() {
-		return nil
+		return nil, nil
 	}
 
 	// Inject secondary Defuddle pass for conversation extractors
@@ -177,7 +181,7 @@ func (d *Defuddle) tryExtractor(
 	d.debugger.SetExtractorUsed(ext.Name())
 	extracted := ext.Extract()
 	if extracted == nil {
-		return nil
+		return nil, nil
 	}
 
 	// Get site name from extractor variables or use metadata
@@ -193,7 +197,7 @@ func (d *Defuddle) tryExtractor(
 	// buildMetadata uses extractedMetadata.Site; override with siteName after.
 	fragment, err := goquery.NewDocumentFromReader(strings.NewReader("<!DOCTYPE html><html><body>" + extracted.ContentHTML + "</body></html>"))
 	if err != nil {
-		return nil
+		return nil, nil //nolint:nilerr // Fall back to generic extraction.
 	}
 	output := fragment.Find("body").First()
 	// Conversation content has already passed its enabled processors once.
@@ -209,7 +213,7 @@ func (d *Defuddle) tryExtractor(
 	urlutil.SanitizeUnsafe(output)
 	contentHTML, err := output.Html()
 	if err != nil {
-		return nil
+		return nil, nil //nolint:nilerr // Fall back to generic extraction.
 	}
 	meta := buildMetadata(extractedMetadata, schemaOrgData, d.countWords(contentHTML), time.Since(startTime).Milliseconds())
 	meta.Site = siteName
@@ -236,11 +240,11 @@ func (d *Defuddle) tryExtractor(
 	}
 
 	if options.wantsMarkdown() {
-		if md, err := markdown.ConvertHTML(contentHTML); err == nil {
-			result.ContentMarkdown = &md
-		} else if d.debug {
-			slog.Debug("Failed to convert extractor output to Markdown", "error", err)
+		md, err := markdown.ConvertHTML(contentHTML)
+		if err != nil {
+			return nil, fmt.Errorf("convert extractor Markdown: %w", err)
 		}
+		result.ContentMarkdown = &md
 	}
 
 	if d.debugger.IsEnabled() {
@@ -249,7 +253,7 @@ func (d *Defuddle) tryExtractor(
 		result.DebugInfo = d.debugger.GetInfo()
 	}
 
-	return result
+	return result, nil
 }
 
 func selectionHTML(sel *goquery.Selection) string {

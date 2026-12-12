@@ -23,6 +23,10 @@ var (
 // Read and apply security metadata on open file descriptors. An ACL can grant
 // read access even when the file's POSIX mode is 0600.
 func preserveOutputSecurity(src, dst *os.File) error {
+	return preserveDarwinSecurity(src, dst, true)
+}
+
+func preserveDarwinSecurity(src, dst *os.File, copyXattrs bool) error {
 	defer runtime.KeepAlive(src)
 	defer runtime.KeepAlive(dst)
 	from, to := int(src.Fd()), int(dst.Fd())
@@ -39,13 +43,19 @@ func preserveOutputSecurity(src, dst *os.File) error {
 		}
 	}
 	mode := old.Mode & 01777 // A replacement must not acquire set-id privileges.
-	if err := unix.Fchmod(to, uint32(mode)); err != nil {
-		return err
-	}
 	// File flags can impose restrictions beyond the ACL. Refuse to discard
 	// differing flags, except for flags describing storage or Finder tracking.
 	if (old.Flags^staged.Flags)&^uint32(unix.UF_COMPRESSED|unix.UF_TRACKED) != 0 {
 		return errDarwinOutputFlags
+	}
+
+	// Apply independent restrictions before the ACL or mode grants access.
+	if copyXattrs {
+		for _, name := range []string{"com.apple.quarantine", "com.apple.macl", "com.apple.rootless"} {
+			if err := darwinPreservePolicyXattr(from, to, name); err != nil {
+				return fmt.Errorf("preserve %s: %w", name, err)
+			}
+		}
 	}
 
 	const security = unix.ATTR_CMN_EXTENDED_SECURITY
@@ -69,6 +79,9 @@ func preserveOutputSecurity(src, dst *os.File) error {
 			return fmt.Errorf("set staged ACL: %w", err)
 		}
 	}
+	if err := unix.Fchmod(to, uint32(mode)); err != nil {
+		return err
+	}
 	// Validate both identifier representations and the complete ordered ACL.
 	const policy = security | unix.ATTR_CMN_UUID | unix.ATTR_CMN_GRPUUID
 	want, err := darwinGetAttrs(from, policy)
@@ -85,39 +98,34 @@ func preserveOutputSecurity(src, dst *os.File) error {
 	if old.Uid != staged.Uid || old.Gid != staged.Gid || staged.Mode&07777 != mode || !bytes.Equal(got, want) {
 		return errDarwinOutputPolicy
 	}
-	// These macOS attributes impose policy independently of the discretionary ACL.
-	for _, name := range []string{"com.apple.quarantine", "com.apple.macl", "com.apple.rootless"} {
-		if err := darwinPreservePolicyXattr(from, to, name); err != nil {
-			return fmt.Errorf("preserve %s: %w", name, err)
-		}
-	}
 	return nil
 }
 
-func darwinPreservePolicyXattr(from, to int, key string) error {
-	read := func(fd int) ([]byte, bool, error) {
-		size, err := unix.Fgetxattr(fd, key, nil)
-		if errors.Is(err, unix.ENOATTR) {
-			return nil, false, nil
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		if size > 65536 {
-			return nil, false, errDarwinOutputXattrSize
-		}
-		b := make([]byte, max(size, 1))
-		n, err := unix.Fgetxattr(fd, key, b)
-		if err != nil {
-			return nil, false, err
-		}
-		return b[:n], true, nil
+func darwinReadPolicyXattr(fd int, key string) ([]byte, bool, error) {
+	size, err := unix.Fgetxattr(fd, key, nil)
+	if errors.Is(err, unix.ENOATTR) {
+		return nil, false, nil
 	}
-	want, present, err := read(from)
+	if err != nil {
+		return nil, false, err
+	}
+	if size > 65536 {
+		return nil, false, errDarwinOutputXattrSize
+	}
+	b := make([]byte, max(size, 1))
+	n, err := unix.Fgetxattr(fd, key, b)
+	if err != nil {
+		return nil, false, err
+	}
+	return b[:n], true, nil
+}
+
+func darwinPreservePolicyXattr(from, to int, key string) error {
+	want, present, err := darwinReadPolicyXattr(from, key)
 	if err != nil {
 		return err
 	}
-	got, exists, err := read(to)
+	got, exists, err := darwinReadPolicyXattr(to, key)
 	if err != nil || (present == exists && bytes.Equal(want, got)) {
 		return err
 	}
@@ -129,7 +137,7 @@ func darwinPreservePolicyXattr(from, to int, key string) error {
 	if err != nil {
 		return err
 	}
-	got, exists, err = read(to)
+	got, exists, err = darwinReadPolicyXattr(to, key)
 	if err == nil && (present != exists || !bytes.Equal(want, got)) {
 		return errDarwinOutputXattrPolicy
 	}

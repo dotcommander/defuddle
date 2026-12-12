@@ -11,7 +11,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func openBatchInput(ctx context.Context, path string) (io.ReadCloser, error) { return os.Open(path) }
+func openBatchInput(ctx context.Context, path string) (io.ReadCloser, error) {
+	return openWindowsContext(ctx, path, os.O_RDONLY)
+}
+
+func openWindowsContext(ctx context.Context, path string, flag int) (*os.File, error) {
+	return openWithCancellation(ctx, func() (*os.File, error) {
+		return os.OpenFile(path, flag, 0)
+	}, batchWindowsSynchronousIO)
+}
 
 type batchFileReader struct {
 	ctx  context.Context
@@ -46,6 +54,13 @@ func batchWindowsIO(ctx context.Context, setDeadline func(time.Time) error, oper
 			return n, ctx.Err()
 		}
 		return n, err
+	}
+	return batchWindowsSynchronousIO(ctx, operation)
+}
+
+func batchWindowsSynchronousIO(ctx context.Context, operation func() (int, error)) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
 	}
 	if err := batchCancelSynchronousIO.Find(); err != nil {
 		return 0, fmt.Errorf("batch stream cannot be canceled: %w", err)

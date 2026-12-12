@@ -223,8 +223,8 @@ Without `--continue-on-error`, the first failure terminates the batch with a non
 
 The CLI writes completed results in input order as it reads the list. Its
 concurrency limit includes completed results waiting for an earlier URL.
-On Unix, passing a named FIFO to `--input` uses the system `/bin/cat` so
-the CLI can interrupt an open that is still waiting for a writer.
+On Unix, a supervised helper handles named FIFO input so the CLI can interrupt
+an open waiting for a writer. The helper exits if its parent disappears.
 The overall deadline includes waiting for input and output. Expiration or interruption
 ends the command with exit code 6, including with `--continue-on-error`.
 
@@ -276,7 +276,11 @@ defuddle parse https://example.com --json | jq '{title, author, wordCount}'
 
 ## Exit codes & output streams
 
-- For regular-file output, `--output` syncs the staged bytes before publishing them. When overwriting, it also checks ownership and access controls first. A staging or security check failure leaves the original intact. Windows may require security privileges to inspect the complete descriptor. On Unix, the command also syncs the parent directory after publishing. If that sync fails, the command returns an error even though the new output is already visible. On other platforms, the command does not guarantee that the directory entry survives a system crash.
+On Linux, macOS and Windows, an existing output is replaced with a temporarily inaccessible file. The CLI then restores the displaced file's observed security policy. This prevents a permission change immediately before replacement from exposing the new content. A crash or security-restoration failure after replacement can leave the new file inaccessible; the CLI reports restoration failures. Windows requires access to complete security descriptors and may fail closed if the required privileges are unavailable. Changes to a displaced file after replacement are not coordinated with the new file.
+
+On Linux, macOS, FreeBSD, OpenBSD, NetBSD and DragonFly BSD, `--output` also holds an exclusive advisory lock on the existing regular file through replacement. Lock contention fails without publishing. Other cooperating writers must lock the same file and recheck its identity.
+
+- For regular-file output, `--output` syncs the staged bytes before publishing them. When overwriting, it also checks ownership and access controls first. A staging or security check failure before replacement leaves the original intact. Windows may require security privileges to inspect the complete descriptor. On Unix, the command also syncs the parent directory after publishing. If that sync fails, the command returns an error even though the new output is already visible. On other platforms, the command does not guarantee that the directory entry survives a system crash.
 - Extracted content is written to **stdout**; status notices (e.g. `Output written to <file>`) and error messages go to **stderr**, so a piped stdout stays clean.
 - The exit code classifies the failure so a calling script or agent can branch without parsing stderr. `0` is success; any error the CLI does not recognize stays `1` (unchanged from prior behavior). Recognized failure categories use codes `2`–`6`:
 

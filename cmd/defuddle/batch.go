@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dotcommander/defuddle"
+	"github.com/dotcommander/defuddle/cmd/defuddle/internal/diagnostic"
 )
 
 // maxURLLineSize bounds one input line for batch mode. URLs in practice are
@@ -68,7 +69,11 @@ func (opts *BatchOptions) Run(parent context.Context, deps *Deps) error {
 	}
 	return streamBatch(ctx, reader, deps.Stdout, opts.Concurrency, opts.ContinueOnError,
 		func(ctx context.Context, url string) (*defuddle.Result, error) {
-			return defuddle.ParseFromURL(ctx, url, parseOpts)
+			result, err := defuddle.ParseFromURL(ctx, url, parseOpts)
+			if err == nil && opts.Markdown && result.ContentMarkdown == nil {
+				return nil, errMarkdownUnavailable
+			}
+			return result, err
 		})
 }
 
@@ -262,10 +267,16 @@ func (w batchRegularWriter) Write(p []byte) (int, error) {
 
 func encodeBatchResult(enc *json.Encoder, r defuddle.URLResult, continueOnError bool) error {
 	if r.Err != nil {
-		if !continueOnError {
-			return fmt.Errorf("error parsing %s: %w", r.URL, r.Err)
+		label := r.URL
+		cause := r.Err
+		if strings.ContainsAny(label, ":?@#") {
+			label = diagnostic.URL(label)
+			cause = diagnostic.Error(cause)
 		}
-		if err := enc.Encode(map[string]string{"url": r.URL, "error": r.Err.Error()}); err != nil {
+		if !continueOnError {
+			return fmt.Errorf("error parsing %s: %w", label, cause)
+		}
+		if err := enc.Encode(map[string]string{"url": label, "error": cause.Error()}); err != nil {
 			return fmt.Errorf("encoding error result: %w", err)
 		}
 		return nil

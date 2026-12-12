@@ -10,6 +10,20 @@ All notable changes to this project will be documented in this file. The format 
 
 ---
 
+## [v0.20.1] — 2026-12-12
+
+### Security
+
+- Remove URL credentials, query strings, and fragments from fetch diagnostics.
+- Harden replacement of existing output files against permission changes and concurrent writers.
+
+### Fixed
+
+- Report Markdown conversion failures instead of silently returning HTML.
+- Make input and output operations respond to cancellation, including named FIFO input.
+
+---
+
 ## [v0.20.0] — 2026-12-10
 
 ### Added

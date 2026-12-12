@@ -29,7 +29,7 @@ func ParseFromURL(ctx context.Context, rawURL string, options *Options) (*Result
 	}
 	resp, err := fetchResponse(ctx, client, options.Headers, rawURL)
 	if err != nil {
-		return nil, responseError(ctx, rawURL, err)
+		return nil, responseError(ctx, rawURL, fmt.Errorf("fetch %s: %w", diagnosticURL(rawURL), safeFetchError(err)))
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil {
@@ -44,7 +44,7 @@ func responseError(ctx context.Context, rawURL string, err error) error {
 		if errors.Is(cause, context.DeadlineExceeded) {
 			cause = errors.Join(ErrTimeout, cause)
 		}
-		return fmt.Errorf("fetch %s: %w", rawURL, cause)
+		return fmt.Errorf("fetch %s: %w", diagnosticURL(rawURL), cause)
 	}
 	if isTimeoutError(err) {
 		return fmt.Errorf("%w: %w", ErrTimeout, err)
@@ -117,27 +117,27 @@ func parseResponse(ctx context.Context, resp *http.Response, options *Options, r
 	}
 	ct := resp.Header.Get("Content-Type")
 	if !isDocumentContentType(ct) {
-		return nil, fmt.Errorf("fetch %s: content-type %q: %w", responseURL, ct, ErrNotHTML)
+		return nil, fmt.Errorf("fetch %s: content-type %q: %w", diagnosticURL(responseURL), ct, ErrNotHTML)
 	}
 	if resp.ContentLength > maxResponseSize {
-		return nil, fmt.Errorf("fetch %s: response %d bytes: %w", responseURL, resp.ContentLength, ErrTooLarge)
+		return nil, fmt.Errorf("fetch %s: response %d bytes: %w", diagnosticURL(responseURL), resp.ContentLength, ErrTooLarge)
 	}
 	if resp.Body == nil {
 		return nil, errNilResponseBody
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
 	if err != nil {
-		return nil, responseError(ctx, responseURL, fmt.Errorf("fetch %s: read response: %w", responseURL, err))
+		return nil, responseError(ctx, responseURL, fmt.Errorf("fetch %s: read response: %w", diagnosticURL(responseURL), safeFetchError(err)))
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, responseError(ctx, responseURL, err)
 	}
 	if len(body) > maxResponseSize {
-		return nil, fmt.Errorf("fetch %s: response exceeds %d bytes: %w", responseURL, maxResponseSize, ErrTooLarge)
+		return nil, fmt.Errorf("fetch %s: response exceeds %d bytes: %w", diagnosticURL(responseURL), maxResponseSize, ErrTooLarge)
 	}
 	html, err := toUTF8(body, ct)
 	if err != nil {
-		return nil, fmt.Errorf("fetch %s: charset conversion: %w", responseURL, err)
+		return nil, fmt.Errorf("fetch %s: charset conversion: %w", diagnosticURL(responseURL), safeFetchError(err))
 	}
 	var opts Options
 	if options != nil {

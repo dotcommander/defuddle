@@ -107,7 +107,9 @@ func newParser(cli *CLI, stdout, stderr io.Writer) (*kong.Kong, error) {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	stopRestore := context.AfterFunc(ctx, stop)
 	err := run(ctx)
+	stopRestore()
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

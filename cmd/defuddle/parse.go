@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -20,6 +21,8 @@ import (
 	"github.com/dotcommander/defuddle"
 	"golang.org/x/net/http/httpguts"
 )
+
+var errMarkdownUnavailable = errors.New("markdown conversion unavailable")
 
 type ParseOptions struct {
 	Source           string        `arg:"" optional:"" name:"source" help:"URL or HTML file; reads stdin when omitted."`
@@ -128,13 +131,16 @@ func executeParseContent(ctx context.Context, opts *ParseOptions, deps *Deps) er
 	if err != nil {
 		return fmt.Errorf("error loading content: %w", err)
 	}
+	if defuddleOpts.Markdown && result.ContentMarkdown == nil {
+		return errMarkdownUnavailable
+	}
 
 	content, err := renderOutput(result, opts)
 	if err != nil {
 		return err
 	}
 
-	return writeOutputTo(opts.Output, content, deps.Stdout, deps.Stderr)
+	return writeOutputContext(ctx, opts.Output, content, deps.Stdout, deps.Stderr)
 }
 
 // buildDefuddleOptions converts ParseOptions into a defuddle.Options.
@@ -196,7 +202,7 @@ func loadResultWithDeps(ctx context.Context, opts *ParseOptions, defuddleOpts *d
 	}
 	switch {
 	case opts.Source == "-":
-		stdinBytes, err := readCapped(deps.Stdin, "stdin")
+		stdinBytes, err := readCappedContext(ctx, deps.Stdin, "stdin")
 		if err != nil {
 			return nil, fmt.Errorf("reading stdin: %w", err)
 		}
@@ -225,7 +231,7 @@ func loadResultWithDeps(ctx context.Context, opts *ParseOptions, defuddleOpts *d
 		networkOptions.URL = document.URL
 		return defuddle.ParseFromString(ctx, document.HTML, &networkOptions)
 	default:
-		htmlContent, err := readFile(opts.Source)
+		htmlContent, err := readFileContext(ctx, opts.Source)
 		if err != nil {
 			return nil, err
 		}
@@ -255,6 +261,9 @@ func renderFlagLabel(opts *ParseOptions) string {
 // renderOutput formats result according to opts, returning the string to write.
 func renderOutput(result *defuddle.Result, opts *ParseOptions) (string, error) {
 	if opts.Property != "" {
+		if strings.EqualFold(strings.TrimSpace(opts.Property), "contentmarkdown") && result.ContentMarkdown == nil {
+			return "", errMarkdownUnavailable
+		}
 		value, found := getProperty(result, opts.Property)
 		if !found {
 			return "", fmt.Errorf("%w: %q (valid: %s)", ErrPropertyNotFound, opts.Property, strings.Join(knownProperties, ", "))
@@ -285,7 +294,7 @@ func renderOutput(result *defuddle.Result, opts *ParseOptions) (string, error) {
 		if result.ContentMarkdown != nil {
 			return *result.ContentMarkdown, nil
 		}
-		return result.Content, nil
+		return "", errMarkdownUnavailable
 	default:
 		return result.Content, nil
 	}

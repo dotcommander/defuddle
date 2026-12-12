@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/dotcommander/defuddle"
+	"github.com/dotcommander/defuddle/cmd/defuddle/internal/diagnostic"
 	"golang.org/x/net/html/charset"
 )
 
@@ -37,7 +38,7 @@ type fetchedDocument struct {
 func fetchHTML(ctx context.Context, rawURL string, client *http.Client, headers http.Header) (fetchedDocument, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return fetchedDocument{}, fmt.Errorf("%w: fetch %s: %w", ErrCLIUsage, rawURL, err)
+		return fetchedDocument{}, fmt.Errorf("%w: fetch %s: %w", ErrCLIUsage, diagnostic.URL(rawURL), diagnostic.Error(err))
 	}
 
 	for key, values := range headers {
@@ -59,9 +60,9 @@ func fetchHTML(ctx context.Context, rawURL string, client *http.Client, headers 
 			return fetchedDocument{}, fetchContextError(rawURL, ctx.Err())
 		}
 		if isTimeoutError(err) {
-			return fetchedDocument{}, fmt.Errorf("fetch %s: %w", rawURL, errors.Join(defuddle.ErrTimeout, err))
+			return fetchedDocument{}, fmt.Errorf("fetch %s: %w", diagnostic.URL(rawURL), errors.Join(defuddle.ErrTimeout, diagnostic.Error(err)))
 		}
-		return fetchedDocument{}, fmt.Errorf("fetch %s: %w", rawURL, err)
+		return fetchedDocument{}, fmt.Errorf("fetch %s: %w", diagnostic.URL(rawURL), diagnostic.Error(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -69,30 +70,30 @@ func fetchHTML(ctx context.Context, rawURL string, client *http.Client, headers 
 		return fetchedDocument{}, defuddle.ErrNotModified
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fetchedDocument{}, fmt.Errorf("fetch %s: %s: %w", rawURL, resp.Status, defuddle.ErrHTTPStatus)
+		return fetchedDocument{}, fmt.Errorf("fetch %s: %s: %w", diagnostic.URL(rawURL), resp.Status, defuddle.ErrHTTPStatus)
 	}
 
 	ct := resp.Header.Get("Content-Type")
 	if !isDocumentContentType(ct) {
-		return fetchedDocument{}, fmt.Errorf("fetch %s: content-type %q: %w", rawURL, ct, defuddle.ErrNotHTML)
+		return fetchedDocument{}, fmt.Errorf("fetch %s: content-type %q: %w", diagnostic.URL(rawURL), ct, defuddle.ErrNotHTML)
 	}
 
-	body, err := readCapped(resp.Body, rawURL)
+	body, err := readCapped(resp.Body, diagnostic.URL(rawURL))
 	if err != nil {
 		if ctx.Err() != nil {
 			return fetchedDocument{}, fetchContextError(rawURL, ctx.Err())
 		}
 		if isTimeoutError(err) {
-			return fetchedDocument{}, fmt.Errorf("fetch %s: %w", rawURL, errors.Join(defuddle.ErrTimeout, err))
+			return fetchedDocument{}, fmt.Errorf("fetch %s: %w", diagnostic.URL(rawURL), errors.Join(defuddle.ErrTimeout, diagnostic.Error(err)))
 		}
-		return fetchedDocument{}, err
+		return fetchedDocument{}, diagnostic.Error(err)
 	}
 	html := string(body)
 	reader, decodeErr := charset.NewReader(bytes.NewReader(body), ct)
 	if decodeErr == nil {
 		decoded, err := io.ReadAll(reader)
 		if err != nil {
-			return fetchedDocument{}, fmt.Errorf("decoding %s: %w", rawURL, err)
+			return fetchedDocument{}, fmt.Errorf("decoding %s: %w", diagnostic.URL(rawURL), diagnostic.Error(err))
 		}
 		html = string(decoded)
 	}
@@ -123,7 +124,7 @@ func fetchContextError(rawURL string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = errors.Join(defuddle.ErrTimeout, err)
 	}
-	return fmt.Errorf("fetch %s: %w", rawURL, err)
+	return fmt.Errorf("fetch %s: %w", diagnostic.URL(rawURL), err)
 }
 
 func isTimeoutError(err error) bool {

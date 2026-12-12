@@ -44,11 +44,28 @@ func preserveOutputSecurity(src, dst *os.File) error {
 		}
 	}
 	mode := original.Mode & (0o777 | unix.S_ISVTX)
+	// Copy other security attributes before an ACL or mode can grant access.
+	acl, hasACL := attrs["system.posix_acl_access"]
+	delete(attrs, "system.posix_acl_access")
+	if err := linuxReplaceOutputXattrs(int(dst.Fd()), attrs); err != nil {
+		return err
+	}
+	if hasACL {
+		if err := unix.Fsetxattr(int(dst.Fd()), "system.posix_acl_access", acl, 0); err != nil {
+			return fmt.Errorf("preserve output ACL: %w", err)
+		}
+	}
 	if err := unix.Fchmod(int(dst.Fd()), mode); err != nil {
 		return fmt.Errorf("preserve output permissions: %w", err)
 	}
-	if err := linuxReplaceOutputXattrs(int(dst.Fd()), attrs); err != nil {
-		return err
+	if hasACL {
+		actual, err := linuxOutputXattrs(int(dst.Fd()))
+		if err != nil {
+			return fmt.Errorf("verify output ACL: %w", err)
+		}
+		if !bytes.Equal(actual["system.posix_acl_access"], acl) {
+			return fmt.Errorf("staged output ACL differs")
+		}
 	}
 	if err := unix.Fstat(int(dst.Fd()), &staged); err != nil {
 		return fmt.Errorf("verify output ownership: %w", err)

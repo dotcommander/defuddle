@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -37,16 +38,31 @@ func readCapped(r io.Reader, source string) ([]byte, error) {
 	return buf, nil
 }
 
+func readCappedContext(ctx context.Context, input io.ReadCloser, source string) ([]byte, error) {
+	reader, closeInput := batchReader(ctx, input)
+	stop := context.AfterFunc(ctx, closeInput)
+	defer stop()
+	content, err := readCapped(reader, source)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return content, err
+}
+
 func readFile(filename string) (string, error) {
+	return readFileContext(context.Background(), filename)
+}
+
+func readFileContext(ctx context.Context, filename string) (string, error) {
 	if err := validateFilePath(filename); err != nil {
 		return "", err
 	}
-	f, err := os.Open(filename) // #nosec G304 - path validated above
+	f, err := openBatchInput(ctx, filename)
 	if err != nil {
 		return "", fmt.Errorf("error reading file: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	content, err := readCapped(f, filename)
+	content, err := readCappedContext(ctx, f, filename)
 	if err != nil {
 		return "", fmt.Errorf("error reading file: %w", err)
 	}
@@ -72,15 +88,19 @@ func writeOutput(filename, content string) error {
 }
 
 func writeOutputTo(filename, content string, stdout, stderr io.Writer) error {
+	return writeOutputContext(context.Background(), filename, content, stdout, stderr)
+}
+
+func writeOutputContext(ctx context.Context, filename, content string, stdout, stderr io.Writer) error {
 	if filename == "" {
-		_, err := io.WriteString(stdout, content)
+		_, err := io.WriteString(batchWriter(ctx, stdout), content)
 		return err
 	}
 	if err := validateFilePath(filename); err != nil {
 		return err
 	}
 
-	err := replaceOutput(filename, strings.NewReader(content))
+	err := replaceOutputContext(ctx, filename, strings.NewReader(content), (*os.File).Sync)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrOutputWrite, err)
 	}
@@ -102,6 +122,14 @@ func replaceOutput(path string, content io.Reader) error {
 }
 
 func replaceOutputWithSync(path string, content io.Reader, syncFile func(*os.File) error) error {
+	return replaceOutputContext(context.Background(), path, content, syncFile)
+}
+
+func replaceOutputContext(ctx context.Context, path string, content io.Reader, syncFile func(*os.File) error) error {
+	return replaceOutputWithRename(ctx, path, content, syncFile, os.Rename)
+}
+
+func replaceOutputWithRename(ctx context.Context, path string, content io.Reader, syncFile func(*os.File) error, rename func(string, string) error) error {
 	var original *os.File
 	for links := 0; ; links++ {
 		fi, err := os.Lstat(path)
@@ -128,7 +156,7 @@ func replaceOutputWithSync(path string, content io.Reader, syncFile func(*os.Fil
 		}
 		// Opening without truncation preserves the destination's write-access
 		// check. Devices and pipes receive bytes directly.
-		dst, err := os.OpenFile(path, os.O_WRONLY, 0) // #nosec G304 -- the caller supplies the validated output path.
+		dst, err := openOutputContext(ctx, path)
 		if err != nil {
 			return err
 		}
@@ -141,12 +169,17 @@ func replaceOutputWithSync(path string, content io.Reader, syncFile func(*os.Fil
 			return fmt.Errorf("%w %q", errOutputChangedOnOpen, path)
 		}
 		if !opened.Mode().IsRegular() {
-			_, err := io.Copy(dst, content)
+			_, err := io.Copy(batchWriter(ctx, dst), content)
 			return errors.Join(err, dst.Close())
+		}
+		if err := lockOutput(dst); err != nil {
+			_ = dst.Close()
+			return err
 		}
 		original = dst
 		defer func() {
 			if original != nil {
+				_ = unlockOutput(original)
 				_ = original.Close()
 			}
 		}()
@@ -156,44 +189,99 @@ func replaceOutputWithSync(path string, content io.Reader, syncFile func(*os.Fil
 	if dir == "" {
 		dir = "."
 	}
-	tmp, err := os.CreateTemp(dir, ".defuddle-*")
+	tmp, cleanup, err := createOutputStage(dir, original != nil)
 	if err != nil {
 		return err
 	}
+	defer cleanup()
 	// A temporary file can inherit broader permissions from its directory.
-	// Install the destination policy before the first byte reaches it.
+	// Install or seal the destination policy before the first byte reaches it.
+	var grant func() error
 	if original != nil {
-		err = preserveOutputSecurity(original, tmp)
+		var closeGrant func()
+		grant, closeGrant, err = prepareOutputGrant(original, tmp)
+		if err == nil {
+			defer closeGrant()
+			if grant == nil {
+				err = preserveOutputSecurity(original, tmp)
+			}
+		}
 	}
 	if err == nil {
 		_, err = io.Copy(tmp, content)
-	}
-	if err == nil && original != nil {
-		// A writer may tighten access on the original during a long copy.
-		// Reconcile the current policy before publishing the replacement.
-		err = preserveOutputSecurity(original, tmp)
 	}
 	if err == nil {
 		if syncErr := syncFile(tmp); syncErr != nil {
 			err = fmt.Errorf("sync staged output: %w", syncErr)
 		}
 	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
+	var policySnapshot os.FileInfo
+	if err == nil && original != nil {
+		// Reconcile after the potentially slow content sync, then persist policy.
+		policySnapshot, err = original.Stat()
+		if err == nil && grant == nil {
+			err = preserveOutputSecurity(original, tmp)
+		}
+		if err == nil {
+			err = tmp.Sync()
+		}
+	}
+	secure := original != nil && sealedOutputSupported
+	stageLocked := false
+	var policyExtras map[string][]byte
+	if err == nil && secure {
+		policyExtras, err = outputPolicyExtras(tmp)
+	}
+	if err == nil && secure {
+		err = sealOutput(tmp)
+		if err == nil {
+			err = tmp.Sync()
+		}
+		if err == nil {
+			err = lockOutput(tmp)
+			stageLocked = err == nil
+		}
+	}
+	if !secure {
+		if closeErr := tmp.Close(); err == nil {
+			err = closeErr
+		}
+	} else {
+		defer func() {
+			if stageLocked {
+				_ = unlockOutput(tmp)
+			}
+			_ = tmp.Close()
+		}()
 	}
 	existing := original != nil
 	if err == nil && existing {
-		// Windows requires our destination handle to be closed before rename.
 		old, statErr := original.Stat()
 		current, pathErr := os.Lstat(path)
-		err = errors.Join(statErr, pathErr, original.Close())
-		original = nil
-		if err == nil && !os.SameFile(old, current) {
+		err = errors.Join(statErr, pathErr)
+		if err == nil && (!os.SameFile(old, current) || !sameOutputPolicy(policySnapshot, old) || !sameOutputPolicy(policySnapshot, current)) {
 			err = fmt.Errorf("%w %q", errOutputChangedBeforeReplace, path)
 		}
+		if closeOutputBeforeRename {
+			err = errors.Join(err, unlockOutput(original), original.Close())
+			original = nil
+		}
+	}
+	if err == nil {
+		err = ctx.Err()
 	}
 	if err == nil && existing {
-		err = os.Rename(tmp.Name(), path)
+		err = rename(tmp.Name(), path)
+		if err == nil && (secure || grant != nil) {
+			if secure {
+				err = restorePublishedOutput(original, tmp, path, policyExtras)
+			} else {
+				err = grant()
+			}
+			if err != nil {
+				err = errors.Join(fmt.Errorf("output published but security restoration failed: %w", err), syncOutputDirectory(dir))
+			}
+		}
 	} else if err == nil {
 		// A concurrent creator may already have installed its own access policy.
 		// Link publishes a complete new file only when the name is still free.

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dotcommander/defuddle"
@@ -83,13 +85,12 @@ func TestRenderFlagsWarnOnNonURLSource(t *testing.T) {
 				Render:     tt.render,
 				RenderAuto: tt.renderAuto,
 			}
-			_, stderr, err := captureOutput(t, func() error {
-				_, err := loadResult(context.Background(), opts, &defuddle.Options{})
-				return err
-			})
+			deps, _, stderr := testDeps()
+			deps.Stdin = io.NopCloser(strings.NewReader(fixtureHTML))
+			_, err := loadResultWithDeps(context.Background(), opts, &defuddle.Options{}, deps)
 			require.NoError(t, err)
-			assert.Contains(t, stderr, "ignoring "+tt.wantFlag)
-			assert.Contains(t, stderr, "requires an http(s) URL source")
+			assert.Contains(t, stderr.String(), "ignoring "+tt.wantFlag)
+			assert.Contains(t, stderr.String(), "requires an http(s) URL source")
 		})
 	}
 

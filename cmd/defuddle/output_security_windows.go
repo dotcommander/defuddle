@@ -35,7 +35,10 @@ func preserveWindowsOutputSecurity(src, dst *os.File) error {
 		return fmt.Errorf("open staged security handle (security and restore rights required): %w", err)
 	}
 	defer windows.CloseHandle(staged)
+	return copyWindowsOutputSecurity(source, staged)
+}
 
+func copyWindowsOutputSecurity(source, staged windows.Handle) error {
 	descriptor, err := windows.GetSecurityInfo(source, windows.SE_FILE_OBJECT, windows.BACKUP_SECURITY_INFORMATION)
 	if err != nil {
 		return fmt.Errorf("read complete source security descriptor: %w", err)

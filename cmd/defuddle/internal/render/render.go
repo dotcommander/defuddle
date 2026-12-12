@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/dotcommander/defuddle"
+	"github.com/dotcommander/defuddle/cmd/defuddle/internal/diagnostic"
 )
 
 // WaitStrategy selects when the rendered HTML snapshot is taken.
@@ -156,7 +157,7 @@ func RenderHTML(ctx context.Context, url string, cfg Config) (Document, error) {
 		if isChromeStartFailure(err) {
 			return Document{}, fmt.Errorf("%w: %w", ErrChromeNotFound, err)
 		}
-		return Document{}, fmt.Errorf("render %s: %w", url, err)
+		return Document{}, fmt.Errorf("render %s: %w", diagnostic.URL(url), diagnostic.Error(err))
 	}
 
 	capped, err := cappedHTML(snapshot.HTML, cfg.MaxHTMLBytes)
@@ -194,5 +195,5 @@ func renderContextError(url string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = errors.Join(defuddle.ErrTimeout, err)
 	}
-	return fmt.Errorf("render %s: %w", url, err)
+	return fmt.Errorf("render %s: %w", diagnostic.URL(url), err)
 }

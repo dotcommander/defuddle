@@ -45,7 +45,7 @@ func (e *HTTPStatusError) Error() string {
 	if e.URL == "" {
 		return fmt.Sprintf("%s: %s", ErrHTTPStatus, e.Status)
 	}
-	return fmt.Sprintf("%s for %s: %s", ErrHTTPStatus, e.URL, e.Status)
+	return fmt.Sprintf("%s for %s: %s", ErrHTTPStatus, diagnosticURL(e.URL), e.Status)
 }
 
 func (e *HTTPStatusError) Unwrap() error {

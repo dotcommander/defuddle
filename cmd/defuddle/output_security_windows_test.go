@@ -11,6 +11,81 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestAuditWindowsSealedPolicyGrant(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	source, err := os.OpenFile(filepath.Join(dir, "original"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = source.Close() })
+	staged, err := os.CreateTemp(dir, "stage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = staged.Close() })
+	const access = windows.READ_CONTROL | windows.WRITE_DAC | windows.WRITE_OWNER | windows.ACCESS_SYSTEM_SECURITY
+	sourceHandle, err := reopenOutputSecurity(source, access)
+	if errors.Is(err, windows.ERROR_PRIVILEGE_NOT_HELD) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Skipf("security privileges required: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.CloseHandle(sourceHandle) })
+	stageHandle, err := reopenOutputSecurity(staged, access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.CloseHandle(stageHandle) })
+	grant, closeHandles, err := prepareOutputGrant(source, staged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeHandles)
+	sealed, err := windows.GetSecurityInfo(stageHandle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, _, err := sealed.DACL()
+	if err != nil || acl == nil || acl.AceCount != 0 {
+		t.Fatalf("stage not sealed: %v", err)
+	}
+	identity, err := windows.GetSecurityInfo(sourceHandle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, _, err := identity.Owner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + owner.String() + ")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := policy.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetSecurityInfo(sourceHandle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := grant(); err != nil {
+		t.Fatal(err)
+	}
+	want, err := windows.GetSecurityInfo(sourceHandle, windows.SE_FILE_OBJECT, windows.BACKUP_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := windows.GetSecurityInfo(stageHandle, windows.SE_FILE_OBJECT, windows.BACKUP_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(outputSecurityDescriptorBytes(want), outputSecurityDescriptorBytes(got)) {
+		t.Fatal("grant did not preserve changed source security")
+	}
+}
+
 func TestWindowsOutputSecurityRejectsClosedSourceBeforeWriting(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "existing")
